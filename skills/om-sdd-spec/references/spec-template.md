@@ -51,8 +51,30 @@ What breaks, and what the user sees when it does.
 ## Compatibility
 Public surfaces that change and the migration or deprecation path for each.
 
+## Performance
+Expected volumes, the cost of each new or changed operation, and the limits that keep it bounded.
+Or one line: `Performance: no hot path, list or external call touched.`
+
+## Security
+Surface: none - <reason>            (only when nothing is added or altered; then omit the rest)
+
+### Surface
+Entry points, data and its sensitivity, trust boundaries, outbound calls, who may now do what.
+
+### Threats
+#### T-1: <who does what> (<STRIDE category>, <high|medium|low>)
+- Element: <entry point or data>
+- Decision: mitigate | accept
+- Control: <what stops it, with the file when it already exists>
+- Test: SEC-1
+
+### Security criteria
+##### SEC-1: <attack and required outcome>
+- WHEN <the attack>
+- THEN <the required outcome>
+
 ## Plan
 
 ### Phase 1: <independently shippable outcome>
-1. <step> - delivers AC-1 - test: `<path or name>`
+1. <step> - delivers AC-1, SEC-1 - test: `<path or name>`
 2. <step> - delivers AC-2 - test: `<path or name>`

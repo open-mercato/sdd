@@ -6,7 +6,7 @@
 //   node sdd.mjs status [change] [--json]
 //   node sdd.mjs gate <stage> [change]          exit 0 when the stage may start
 //   node sdd.mjs check [change]                 traceability: criteria, plan, mockup, feedback
-//   node sdd.mjs approve <spec|mockup|secure> [change] [--by <name>]
+//   node sdd.mjs approve <spec|mockup> [change] [--by <name>]
 //   node sdd.mjs done <stage> [change] [--verdict <v>] [--pr <n>] [--unconfirmed]   (discover only: no owner was available)
 //   node sdd.mjs skip mockup [change] --reason "..."
 //
@@ -22,9 +22,11 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
-const STAGES = ['discover', 'spec', 'mockup', 'secure', 'validate', 'implement', 'verify', 'archive'];
+// Security and the readiness review are part of the spec stage: they happen before the one approval,
+// so a control the review adds can never send an approved spec back around the loop.
+const STAGES = ['discover', 'spec', 'mockup', 'implement', 'verify', 'archive'];
 const SKILL = {
-  discover: 'om-sdd-discover', spec: 'om-sdd-spec', mockup: 'om-sdd-mockup', secure: 'om-sdd-secure', validate: 'om-sdd-validate',
+  discover: 'om-sdd-discover', spec: 'om-sdd-spec', mockup: 'om-sdd-mockup',
   implement: 'om-sdd-implement', verify: 'om-sdd-verify', archive: 'om-sdd-archive',
 };
 
@@ -119,9 +121,17 @@ function criteria(spec) {
 const mentioned = (text) => new Set((text || '').toUpperCase().match(/AC-\d+/g) || []);
 const idsIn = (text) => new Set((text || '').toUpperCase().match(/\b(AC|SEC)-\d+\b/g) || []);
 
-// security.md: threats (T-n) with a decision, and security criteria (SEC-n) that prove the mitigations.
+// The spec's "## Security" section: threats (T-n) with a decision, and security criteria (SEC-n) that
+// prove the mitigations. Changes started before security moved into the spec keep their security.md.
+const SECURITY = /^#{1,6}\s+security\s*$/i;
+function securityText(id) {
+  const spec = read(changePath(id, 'spec.md'));
+  const inSpec = spec === null ? null : section(spec, SECURITY);
+  return inSpec !== null ? inSpec : read(changePath(id, 'security.md'));
+}
+
 function security(id) {
-  const md = read(changePath(id, 'security.md'));
+  const md = securityText(id);
   if (md === null) return null;
   const threats = [];
   let cur = null;
@@ -140,14 +150,14 @@ function security(id) {
 
 function securityProblems(id) {
   const s = security(id);
-  if (!s) return ['security.md is missing'];
+  if (!s) return ['spec.md has no "## Security" section (threats with decisions and SEC criteria, or "Surface: none - <reason>")'];
   const out = [];
-  if (!s.threats.length && !s.none) out.push('security.md lists no threats and does not state "Surface: none" with a reason');
-  if (s.threats.length && s.none) out.push('security.md states "Surface: none" but lists threats');
+  if (!s.threats.length && !s.none) out.push('the Security section lists no threats and does not state "Surface: none" with a reason');
+  if (s.threats.length && s.none) out.push('the Security section states "Surface: none" but lists threats');
   for (const t of s.threats) {
     if (!t.decision) out.push(`${t.id} has no "Decision: mitigate" or "Decision: accept" line`);
     if (t.decision === 'mitigate' && !t.sec.size) out.push(`${t.id} is mitigated but names no SEC criterion that proves it`);
-    for (const id2 of t.sec) if (!s.sec.has(id2)) out.push(`${t.id} names ${id2}, which security.md does not define`);
+    for (const id2 of t.sec) if (!s.sec.has(id2)) out.push(`${t.id} names ${id2}, which the Security section does not define`);
   }
   for (const id2 of s.sec) if (!s.threats.some((t) => t.sec.has(id2))) out.push(`${id2} is not linked to any threat`);
   return out;
@@ -188,15 +198,9 @@ function effective(c) {
       if (s.spec.status === 'approved') s.spec.status = 'stale';
     } else if (s.spec.status === 'approved' && s.spec.sourceHash !== c.source.hash) s.spec.status = 'stale';
   }
-  for (const stage of ['mockup', 'secure', 'validate']) {
-    const done = s[stage].status === 'approved' || s[stage].status === 'done';
-    if (done && (s.spec.status !== 'approved' || s[stage].specHash !== now)) s[stage].status = 'stale';
-  }
-  // An artifact edited after its stage was recorded no longer says what was approved or decided.
-  for (const [stage, file] of [['secure', 'security.md'], ['validate', 'validation.md'], ['verify', 'verify.md']]) {
-    const done = ['approved', 'done'].includes(s[stage].status);
-    if (done && s[stage].fileHash && fileHash(c.id, file) !== s[stage].fileHash) s[stage].status = 'stale';
-  }
+  if (s.mockup.status === 'approved' && (s.spec.status !== 'approved' || s.mockup.specHash !== now)) s.mockup.status = 'stale';
+  // A report edited after its stage was recorded no longer says what was decided.
+  if (s.verify.status === 'done' && s.verify.fileHash && fileHash(c.id, 'verify.md') !== s.verify.fileHash) s.verify.status = 'stale';
   if (s.implement.status === 'done' && s.implement.specHash && (s.spec.status !== 'approved' || s.implement.specHash !== now)) s.implement.status = 'stale';
   if (s.verify.status === 'done' && (s.implement.status !== 'done' || (s.verify.state && s.verify.state !== codeState()))) s.verify.status = 'stale';
   return { stages: s, specHash: now };
@@ -212,18 +216,11 @@ function blockers(c, stage) {
     if (!specOk) out.push(`spec is ${s.spec.status}: approve it first (approve spec)`);
   }
   if (stage === 'spec' && s.discover.status === 'stale') out.push('the source requirements changed: rerun om-sdd-discover first');
-  if (stage === 'secure' && !specOk) out.push(`spec is ${s.spec.status}: approve it first (approve spec)`);
-  if (stage === 'validate' || stage === 'implement') {
+  if (stage === 'implement') {
     if (!specOk) out.push(`spec is ${s.spec.status}: approve it first (approve spec)`);
     if (!mockupOk) out.push(`mockup is ${s.mockup.status}: approve it (approve mockup) or skip it with a reason`);
-    if (s.secure.status === 'in_review') out.push('security.md accepts a risk: a human must run approve secure');
-    else if (!['done', 'approved'].includes(s.secure.status)) out.push(`secure is ${s.secure.status}: run om-sdd-secure`);
   }
-  if (stage === 'implement') {
-    if (s.validate.status !== 'done') out.push(`validate is ${s.validate.status}: run om-sdd-validate`);
-    else if (s.validate.verdict === 'no-go') out.push('validate verdict is no-go: fix the spec');
-  }
-  if ((stage === 'validate' || stage === 'implement') && c.ui && s.mockup.status === 'approved' && openFeedback(c.id) !== 0) out.push('the mockup has open comments again: resolve them or revise the spec');
+  if (stage === 'implement' && c.ui && s.mockup.status === 'approved' && openFeedback(c.id) !== 0) out.push('the mockup has open comments again: resolve them or revise the spec');
   if (stage === 'verify' || stage === 'archive') {
     out.push(...blockers(c, 'implement'));
     // A verifier may correct its report and record it again, as long as the code it verified has not moved.
@@ -250,11 +247,12 @@ function checkTrace(c) {
   if (plan === null) problems.push('spec.md has no Plan section');
   else {
     if (!planSteps(spec).length) problems.push('the Plan has no numbered steps (use "### Phase 1: ..." and "1. ..." lines)');
-    const planned = mentioned(plan);
-    for (const id of acs.keys()) if (!planned.has(id)) problems.push(`${id} is not covered by any step in the Plan`);
-    for (const id of planned) if (!acs.has(id)) problems.push(`Plan mentions ${id}, which the spec does not define`);
+    const planned = idsIn(plan);
+    const secIds = (security(c.id) || { sec: new Set() }).sec;
+    for (const id of [...acs.keys(), ...secIds]) if (!planned.has(id)) problems.push(`${id} is not covered by any step in the Plan`);
+    for (const id of planned) if (!acs.has(id) && !secIds.has(id)) problems.push(`Plan mentions ${id}, which the spec does not define`);
   }
-  if (read(changePath(c.id, 'security.md')) !== null) problems.push(...securityProblems(c.id));
+  problems.push(...securityProblems(c.id));
   if (c.ui) {
     const map = read(changePath(c.id, 'mockup', 'README.md'));
     if (map !== null) {
@@ -582,28 +580,25 @@ if (cmd === 'init') {
   console.log('Check passed');
 } else if (cmd === 'approve') {
   const stage = pos[1];
-  if (!['spec', 'mockup', 'secure'].includes(stage)) fail('Usage: approve <spec|mockup|secure> [change] [--by <name>]');
+  if (!['spec', 'mockup'].includes(stage)) fail('Usage: approve <spec|mockup> [change] [--by <name>]');
   const c = loadChange(resolveChange(pos[2]));
   requireBranch(c);
   const spec = read(changePath(c.id, 'spec.md'));
   if (spec === null) fail('spec.md is missing');
   const via = confirmHuman(c, stage);
   if (stage === 'spec') {
-    const trace = checkTrace(c).filter((x) => !/mockup|security/i.test(x));
+    const trace = checkTrace(c).filter((x) => !/mockup/i.test(x));
     if (trace.length) fail(`Cannot approve:\n${trace.map((x) => '  - ' + x).join('\n')}`);
     const q = openQuestions(spec);
     if (q) fail(`Cannot approve: ${q} open question(s) in spec.md`);
     if (!criteria(spec).size) fail('Cannot approve: spec.md defines no acceptance criteria');
     const b = blockers(c, 'spec');
     if (b.length) fail(`Cannot approve:\n${b.map((x) => '  - ' + x).join('\n')}`);
-    c.stages.spec = { status: 'approved', hash: sha(spec), by: flags.by || null, via, at: new Date().toISOString() };
-    if (c.source) c.stages.spec.sourceHash = c.source.hash;
-    if (c.stages.discover.unconfirmed) { delete c.stages.discover.unconfirmed; console.log('This approval also confirms the scope in the brief.'); }
-  } else if (stage === 'secure') {
-    const problems = [...blockers(c, 'secure'), ...securityProblems(c.id)];
-    if (problems.length) fail(`Cannot approve:\n${problems.map((x) => '  - ' + x).join('\n')}`);
     const accepted = security(c.id).threats.filter((t) => t.decision === 'accept').map((t) => t.id);
-    c.stages.secure = { status: 'approved', specHash: sha(spec), fileHash: fileHash(c.id, 'security.md'), accepted, by: flags.by || null, via, at: new Date().toISOString() };
+    c.stages.spec = { status: 'approved', hash: sha(spec), review: c.stages.spec.review || null, accepted, by: flags.by || null, via, at: new Date().toISOString() };
+    if (c.source) c.stages.spec.sourceHash = c.source.hash;
+    if (accepted.length) console.log(`This approval also accepts the risks in ${accepted.join(', ')}.`);
+    if (c.stages.discover.unconfirmed) { delete c.stages.discover.unconfirmed; console.log('This approval also confirms the scope in the brief.'); }
   } else {
     const b = blockers(c, 'mockup');
     if (b.length) fail(`Cannot approve:\n${b.map((x) => '  - ' + x).join('\n')}`);
@@ -636,15 +631,18 @@ if (cmd === 'init') {
     if (missing.length) need.push(`no evidence for ${missing.map((r) => r.id).join(', ')}: see the evidence command`);
   }
   if (stage === 'archive') need.push(...archiveProblems(c));
-  if (stage === 'secure') need.push(...securityProblems(c.id));
+  let review = null;
+  if (stage === 'spec') {
+    need.push(...checkTrace(c).filter((x) => !/mockup/i.test(x)));
+    review = verdictIn(c.id, 'review.md', 'no-go|conditional|go');
+    if (!review) need.push('review.md is missing or states no verdict: run the independent review');
+    else if (review === 'no-go') need.push('review.md says no-go: fix the spec, or take the open findings to the owner');
+  }
   if (need.length) fail(`Cannot record ${stage}:\n${need.map((x) => '  - ' + x).join('\n')}`);
   if (stage === 'spec' || stage === 'mockup') {
-    c.stages[stage] = { status: 'in_review' };
-  } else if (stage === 'secure' && security(c.id).threats.some((t) => t.decision === 'accept')) {
-    c.stages.secure = { status: 'in_review' };
+    c.stages[stage] = { status: 'in_review', ...(review ? { review } : {}) };
   } else {
     const entry = { status: 'done', at: new Date().toISOString() };
-    if (stage === 'secure') { entry.specHash = sha(read(changePath(c.id, 'spec.md'))); entry.fileHash = fileHash(c.id, 'security.md'); }
     if (stage === 'implement') entry.specHash = sha(read(changePath(c.id, 'spec.md')));
     if (stage === 'discover') {
       if (c.brief === 'brief.md' && read(changePath(c.id, 'brief.md')) === null) fail('brief.md is missing');
@@ -654,14 +652,6 @@ if (cmd === 'init') {
       const src = read(c.source.path);
       if (src === null) fail(`The source requirements file ${c.source.path} is missing`);
       c.source.hash = sha(src);
-    }
-    if (stage === 'validate') {
-      if (!['go', 'conditional', 'no-go'].includes(flags.verdict)) fail('validate needs --verdict go|conditional|no-go');
-      entry.verdict = flags.verdict;
-      entry.specHash = sha(read(changePath(c.id, 'spec.md')));
-      const written = verdictIn(c.id, 'validation.md', 'no-go|conditional|go');
-      if (written !== flags.verdict) fail(`validation.md ${written ? 'says "' + written + '"' : 'is missing or states no verdict'}, but you are recording "${flags.verdict}". The file and the state must agree.`);
-      entry.fileHash = fileHash(c.id, 'validation.md');
     }
     if (stage === 'verify') {
       if (!['pass', 'fail'].includes(flags.verdict)) fail('verify needs --verdict pass|fail');

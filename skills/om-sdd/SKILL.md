@@ -5,7 +5,7 @@ description: Entry point for spec-driven development. Sets up SDD in a repositor
 
 # SDD
 
-Eight stages, one change folder, one state file. This skill sets things up and routes; the stage skills do the work.
+Six stages, one change folder, one state file. This skill sets things up and routes; the stage skills do the work.
 
 ## Steps
 
@@ -14,7 +14,7 @@ Eight stages, one change folder, one state file. This skill sets things up and r
 3. **Start or find the change.**
    - New work: `node .ai/sdd/sdd.mjs new <slug> --title "<title>"`. Run on the base branch, it creates the change's branch `feat/<slug>`; every later stage works and commits there. Add `--no-ui` when nothing a person sees changes. Add `--brief <path>` when the change is another slice of an initiative that already has a brief. Add `--source <path>` when requirements already exist as a document in the repository.
    - Existing work: `node .ai/sdd/sdd.mjs status [change]`.
-4. **Route.** Run the skill named on the `Next:` line. When the line says `blocked`, relay the blockers and stop. When a stage waits for human approval, give the user the exact command: `node .ai/sdd/sdd.mjs approve spec|mockup|secure --by <name>`.
+4. **Route.** Run the skill named on the `Next:` line. When the line says `blocked`, relay the blockers and stop. When a stage waits for human approval, give the user the exact command: `node .ai/sdd/sdd.mjs approve spec|mockup --by <name>`.
 
 ## Rules
 

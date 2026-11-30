@@ -1,17 +1,17 @@
 # SDD conventions
 
-One change moves through eight stages. Each stage reads the previous artifacts and leaves one of its own.
+One change moves through six stages. Each stage reads the previous artifacts and leaves one of its own.
 
 | # | Stage | Skill | Artifact | Gate |
 |---|-------|-------|----------|------|
 | 1 | discover | `om-sdd-discover` | `brief.md` | owner confirms scope |
-| 2 | spec | `om-sdd-spec` | `spec.md` (spec + plan) | no open questions, human approves |
+| 2 | spec | `om-sdd-spec` | `spec.md` (spec + security + performance + plan), `review.md` | check passes, review not `no-go`, no open questions, human approves |
 | 3 | mockup | `om-sdd-mockup` | `mockup/` | no open comments, human approves |
-| 4 | secure | `om-sdd-secure` | `security.md` | every threat decided; a human approves accepted risks |
-| 5 | validate | `om-sdd-validate` | `validation.md` | verdict `go` or `conditional` |
-| 6 | implement | `om-sdd-implement` | pull request | all steps done, recorded green gate |
-| 7 | verify | `om-sdd-verify` | `verify.md` | every criterion has evidence |
-| 8 | archive | `om-sdd-archive` | `capabilities/*.md`, threat model | none |
+| 4 | implement | `om-sdd-implement` | pull request | all steps done, recorded green gate |
+| 5 | verify | `om-sdd-verify` | `verify.md` | every criterion has evidence |
+| 6 | archive | `om-sdd-archive` | `capabilities/*.md`, threat model | none |
+
+Threat modeling and the readiness review are part of the spec stage, before its approval. A control or a limit found there is in the spec before the mockup is drawn and before anyone approves, so it never sends an approved spec back around the loop.
 
 ## Change folder
 
@@ -22,11 +22,10 @@ One change moves through eight stages. Each stage reads the previous artifacts a
 └── <YYYY-MM-DD>-<slug>/             one change
     ├── change.json                  state, written only by sdd.mjs
     ├── brief.md                     one initiative (may be shared by several changes)
-    ├── spec.md
+    ├── spec.md                      includes ## Security: threats (T-n), decisions, security criteria (SEC-n)
+    ├── review.md                    the independent review of the spec, with its verdict
     ├── mockup/                      README.md, feedback.json, feedback.md, screenshots/ (the lasting reference)
-    ├── security.md                  threats (T-n), decisions, security criteria (SEC-n)
     ├── screenshots/                 browser evidence, AC-<n>-<slug>.png
-    ├── validation.md
     └── verify.md
 ```
 
@@ -42,16 +41,17 @@ A change lives on one branch from its first artifact to its merge. `new` creates
 
 `node .ai/sdd/sdd.mjs` owns `change.json`. Never edit that file by hand.
 
-- `status` shows the eight stages and what blocks the next one.
+- `status` shows the six stages and what blocks the next one.
 - `gate <stage>` must exit 0 before a stage starts. A closed gate is a stop, not a suggestion.
-- `done <stage>` records a finished stage. `approve spec|mockup|secure` is typed by a person in a terminal, who confirms by typing the change id. Outside a terminal it is refused; an approval forced through automation is recorded and shown as non-interactive.
-- `validation.md` and `verify.md` state their verdict as `Verdict: <value>`, and `done` refuses a verdict that differs from the file.
-- `security.md`, `validation.md` and `verify.md` are pinned when their stage is recorded. Editing one afterwards makes that stage `stale`. Code changed after verification, or a spec changed after implementation, closes the later gates.
+- `done <stage>` records a finished stage. `approve spec|mockup` is typed by a person in a terminal, who confirms by typing the change id. Outside a terminal it is refused; an approval forced through automation is recorded and shown as non-interactive.
+- `review.md` and `verify.md` state their verdict as `Verdict: <value>`. `done spec` refuses a missing review or a `no-go`; `done verify` refuses a verdict that differs from the file.
+- `done spec` runs `check`: every criterion and every `SEC-n` is covered by a plan step, and every threat has a decision.
+- `verify.md` is pinned when verify is recorded. Editing it afterwards makes verify `stale`. Code changed after verification, or a spec changed after implementation, closes the later gates.
 - `plan`, `step next`, `step done <id>` track the plan's steps with their commits, so an interrupted implementation resumes where it stopped.
 - `run-gate` runs the validation commands and records the result for the current code. Nobody claims green without it. It streams output and saves after each command; if it is cut off, run it again and it continues from the first command that has not passed for the current code.
 - The commands are the ones on the base branch. A branch that changes `validation.commands` is refused: changing the gate is a human decision made on the base branch.
 - `diff-signals` lists what the diff objectively contains. `evidence` lists, per criterion, the tests and screenshots that exist.
-- Approval is pinned to the content of `spec.md`. Editing the spec afterwards makes spec, mockup, security and validation `stale` until they are redone.
+- Approval is pinned to the content of `spec.md`, security included. Editing the spec afterwards makes the spec and mockup `stale` until they are approved again. Approving a spec that proposes to accept a risk accepts it; `approve` names the threats.
 - A change started with `--source <file>` is pinned to that requirements document. When the document changes, discover and the spec become `stale`.
 
 ## Acceptance criteria
@@ -68,7 +68,7 @@ Every criterion is a scenario with an id. Everything downstream (plan steps, moc
 
 ## Security criteria
 
-A mitigation is proven by a security criterion in `security.md`, written like an acceptance criterion with the id `SEC-n`. A test names the id it proves, and `evidence` requires one for each.
+A mitigation is proven by a security criterion in the spec's `## Security` section, written like an acceptance criterion with the id `SEC-n`. A test names the id it proves, and `evidence` requires one for each.
 
 ## Configuration
 
