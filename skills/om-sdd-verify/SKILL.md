@@ -1,6 +1,6 @@
 ---
 name: om-sdd-verify
-description: Stage 7 of SDD. Independent code review and QA of the pull request against the spec's acceptance criteria and the approved mockup - deterministic diff signals, a real validation run, browser evidence per UI criterion - ending in a mechanical pass or fail. Use for "verify the PR", "review and QA this change".
+description: Stage 5 of SDD. Independent code review and QA of the pull request against the spec's acceptance criteria and the approved mockup - deterministic diff signals, a real validation run, browser evidence per UI criterion - ending in a mechanical pass or fail. Use for "verify the PR", "review and QA this change".
 ---
 
 # Verify

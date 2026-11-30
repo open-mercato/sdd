@@ -20,6 +20,13 @@ if (!target || !fs.existsSync(path.join(target, '.git'))) {
 
 const dest = path.join(target, skillsDir);
 fs.mkdirSync(dest, { recursive: true });
+// Security and validation now run inside om-sdd-spec; a leftover copy would route agents to dead stages.
+for (const retired of ['om-sdd-secure', 'om-sdd-validate']) {
+  if (fs.existsSync(path.join(dest, retired))) {
+    fs.rmSync(path.join(dest, retired), { recursive: true, force: true });
+    console.log(`Removed retired skill ${retired}`);
+  }
+}
 for (const name of fs.readdirSync(path.join(here, 'skills'))) {
   fs.rmSync(path.join(dest, name), { recursive: true, force: true });
   fs.cpSync(path.join(here, 'skills', name), path.join(dest, name), { recursive: true });

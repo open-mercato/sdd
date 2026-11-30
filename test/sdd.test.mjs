@@ -23,22 +23,20 @@ x
 ##### AC-2: Limit
 - WHEN more than the limit
 - THEN rejected
-## Plan
-### Phase 1: API
-1. filter - delivers AC-1 - test: test/a.test.js
-### Phase 2: Limit
-1. limit - delivers AC-2 - test: test/a.test.js
-`;
-
-const SECURITY = `# Security
-## Threats
-### T-1: Another organization exports orders (Information disclosure, high)
+## Security
+### Threats
+#### T-1: Another organization exports orders (Information disclosure, high)
 - Decision: mitigate
 - Test: SEC-1
-## Security criteria
+### Security criteria
 ##### SEC-1: Other organization gets 404
 - WHEN a
 - THEN b
+## Plan
+### Phase 1: API
+1. filter - delivers AC-1, SEC-1 - test: test/a.test.js
+### Phase 2: Limit
+1. limit - delivers AC-2 - test: test/a.test.js
 `;
 
 function repo(commands = ['true']) {
@@ -67,18 +65,21 @@ function repo(commands = ['true']) {
   return api;
 }
 
-// Brings a no-UI change to "validated": spec approved, security done, validation go.
+// Writes the spec and its review and records the spec stage, waiting for approval.
+function specced(r, spec = SPEC) {
+  r.file('spec.md', spec);
+  r.file('review.md', 'Verdict: go\n');
+  const out = r.sdd(['done', 'spec']);
+  assert.equal(out.code, 0, out.out);
+}
+
+// Brings a no-UI change to "validated": spec, security and review done, spec approved.
 function validated(r) {
   r.sdd(['new', 'export', '--no-ui']);
   r.file('brief.md', '# Export\n');
   r.sdd(['done', 'discover']);
-  r.file('spec.md', SPEC);
-  r.sdd(['done', 'spec']);
+  specced(r);
   assert.equal(r.approve('spec').code, 0);
-  r.file('security.md', SECURITY);
-  assert.equal(r.sdd(['done', 'secure']).code, 0);
-  r.file('validation.md', 'Verdict: go\n');
-  assert.equal(r.sdd(['done', 'validate', '--verdict', 'go']).code, 0);
   r.commit('spec');
 }
 
@@ -117,8 +118,7 @@ test('state cannot be recorded from another branch', () => {
 test('approve needs a person: refused without a terminal, visible when non-interactive', () => {
   const r = repo();
   r.sdd(['new', 'export', '--no-ui']);
-  r.file('spec.md', SPEC);
-  r.sdd(['done', 'spec']);
+  specced(r);
   const refused = r.sdd(['approve', 'spec', '--by', 'agent']);
   assert.equal(refused.code, 1);
   assert.match(refused.out, /human decision/);
@@ -147,7 +147,7 @@ test('editing the spec after approval makes every later stage stale', () => {
   const gate = r.sdd(['gate', 'implement']);
   assert.equal(gate.code, 1);
   assert.match(gate.out, /spec is stale/);
-  assert.match(r.sdd(['status']).out, /validate\s+stale/);
+  assert.match(r.sdd(['status']).out, /spec\s+stale/);
 });
 
 test('a pinned requirements document that changes makes discover and the spec stale', () => {
@@ -157,8 +157,7 @@ test('a pinned requirements document that changes makes discover and the spec st
   r.sdd(['new', 'export', '--no-ui', '--source', 'docs/prd.md']);
   r.file('brief.md', '# b\n');
   r.sdd(['done', 'discover']);
-  r.file('spec.md', SPEC);
-  r.sdd(['done', 'spec']);
+  specced(r);
   assert.equal(r.approve('spec').code, 0);
   fs.writeFileSync(path.join(r.dir, 'docs', 'prd.md'), '# PRD v2\n');
   const status = r.sdd(['status']).out;
@@ -168,43 +167,53 @@ test('a pinned requirements document that changes makes discover and the spec st
   assert.match(r.sdd(['status']).out, /spec\s+stale/, 'the spec must be approved again against the new document');
 });
 
-test('security.md must be complete, and an accepted risk waits for a person', () => {
+test('the spec stage needs a complete Security section with every SEC criterion planned', () => {
   const r = repo();
   r.sdd(['new', 'export', '--no-ui']);
-  r.file('spec.md', SPEC);
-  r.sdd(['done', 'spec']);
-  r.approve('spec');
-  r.file('security.md', SECURITY.replace('- Test: SEC-1', '- Control: none yet'));
-  assert.match(r.sdd(['done', 'secure']).out, /names no SEC criterion/);
-  r.file('security.md', SECURITY + '### T-2: Slow export\n- Decision: accept\n- Reason: internal\n');
-  assert.equal(r.sdd(['done', 'secure']).code, 0);
-  assert.equal(r.state().stages.secure.status, 'in_review');
-  assert.match(r.sdd(['gate', 'validate']).out, /accepts a risk/);
-  assert.equal(r.approve('secure').code, 0);
-  assert.deepEqual(r.state().stages.secure.accepted, ['T-2']);
+  r.file('review.md', 'Verdict: go\n');
+  r.file('spec.md', SPEC.replace(/## Security[\s\S]*?## Plan/, '## Plan').replace(', SEC-1', ''));
+  assert.match(r.sdd(['done', 'spec']).out, /no "## Security" section/);
+  r.file('spec.md', SPEC.replace('- Test: SEC-1', '- Control: none yet'));
+  assert.match(r.sdd(['done', 'spec']).out, /names no SEC criterion/);
+  r.file('spec.md', SPEC.replace(', SEC-1', ''));
+  assert.match(r.sdd(['done', 'spec']).out, /SEC-1 is not covered by any step/);
+  r.file('spec.md', SPEC.replace(/## Security[\s\S]*?## Plan/, '## Security\nSurface: none - read-only report on existing data\n## Plan').replace(', SEC-1', ''));
+  assert.equal(r.sdd(['done', 'spec']).code, 0);
 });
 
-test('security.md edited after the stage was recorded is stale', () => {
-  const r = repo();
-  validated(r);
-  r.file('security.md', SECURITY.replace('Decision: mitigate', 'Decision: accept'));
-  assert.match(r.sdd(['status']).out, /secure\s+stale/);
-  assert.equal(r.sdd(['gate', 'implement']).code, 1);
-});
-
-test('a recorded verdict must match the report file', () => {
+test('an accepted risk is approved together with the spec', () => {
   const r = repo();
   r.sdd(['new', 'export', '--no-ui']);
+  specced(r, SPEC.replace('### Security criteria', '#### T-2: Slow export (Denial of service, low)\n- Decision: accept\n- Reason: internal\n### Security criteria'));
+  const out = r.approve('spec');
+  assert.equal(out.code, 0, out.out);
+  assert.match(out.out, /accepts the risks in T-2/);
+  assert.deepEqual(r.state().stages.spec.accepted, ['T-2']);
+});
+
+test('the spec stage needs a review whose verdict is not no-go', () => {
+  const r = repo();
+  r.sdd(['new', 'export', '--no-ui']);
+  r.file('brief.md', '# b\n');
+  r.sdd(['done', 'discover']);
   r.file('spec.md', SPEC);
-  r.sdd(['done', 'spec']);
-  r.approve('spec');
-  r.file('security.md', SECURITY);
-  r.sdd(['done', 'secure']);
-  assert.match(r.sdd(['done', 'validate', '--verdict', 'go']).out, /missing or states no verdict/);
-  r.file('validation.md', '**Verdict: no-go.** Two findings.\n');
-  assert.match(r.sdd(['done', 'validate', '--verdict', 'go']).out, /says "no-go"/);
-  assert.equal(r.sdd(['done', 'validate', '--verdict', 'no-go']).code, 0);
-  assert.match(r.sdd(['gate', 'implement']).out, /no-go/);
+  assert.match(r.sdd(['done', 'spec']).out, /review\.md is missing/);
+  r.file('review.md', '**Verdict: no-go.** One Critical left after two rounds.\n');
+  assert.match(r.sdd(['done', 'spec']).out, /says no-go/);
+  r.file('review.md', 'Verdict: conditional\n- add an index on orders.org_id\n');
+  assert.equal(r.sdd(['done', 'spec']).code, 0);
+  assert.equal(r.state().stages.spec.review, 'conditional');
+  assert.equal(r.approve('spec').code, 0);
+  assert.equal(r.state().stages.spec.review, 'conditional');
+  assert.match(r.sdd(['status']).out, /Next: om-sdd-implement/);
+});
+
+test('a change started before the merge keeps its security.md', () => {
+  const r = repo();
+  r.sdd(['new', 'export', '--no-ui']);
+  r.file('security.md', SPEC.match(/## Security\n([\s\S]*?)## Plan/)[1]);
+  specced(r, SPEC.replace(/## Security[\s\S]*?## Plan/, '## Plan'));
+  assert.equal(r.approve('spec').code, 0);
 });
 
 test('steps are recorded in phase order and implement needs every step and a green gate', () => {
