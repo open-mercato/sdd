@@ -9,7 +9,7 @@ One change moves through six stages. Each stage reads the previous artifacts and
 | 3 | mockup | `om-sdd-mockup` | `mockup/` | no open comments, human approves |
 | 4 | implement | `om-sdd-implement` | pull request | all steps done, recorded green gate |
 | 5 | verify | `om-sdd-verify` | `verify.md` | every criterion has evidence |
-| 6 | archive | `om-sdd-archive` | `capabilities/*.md`, threat model | none |
+| 6 | ship | `om-sdd-ship` | `capabilities/*.md`, threat model, pull request ready for review | a human merges |
 
 Threat modeling and the readiness review are part of the spec stage, before its approval. A control or a limit found there is in the spec before the mockup is drawn and before anyone approves, so it never sends an approved spec back around the loop.
 

@@ -286,7 +286,7 @@ test('a failed verify sends the change back to implement', () => {
   assert.match(r.sdd(['status']).out, /Next: om-sdd-implement/);
 });
 
-test('a spec edited after implementation blocks verify and archive', () => {
+test('a spec edited after implementation blocks verify and ship', () => {
   const r = repo();
   implemented(r);
   r.file('spec.md', SPEC + '\n<!-- changed -->\n');
@@ -295,30 +295,44 @@ test('a spec edited after implementation blocks verify and archive', () => {
   assert.match(out.out, /spec is stale/);
 });
 
-test('code changed after verification blocks archive', () => {
+test('code changed after verification blocks ship', () => {
   const r = repo();
   implemented(r);
   r.file('verify.md', 'Verdict: pass\n');
   assert.equal(r.sdd(['done', 'verify', '--verdict', 'pass']).code, 0);
-  assert.match(r.sdd(['gate', 'archive']).out, /Gate open/);
+  assert.match(r.sdd(['gate', 'ship']).out, /Gate open/);
   fs.writeFileSync(path.join(r.dir, 'src', 'a.js'), 'export const a = 99;\n');
-  assert.match(r.sdd(['gate', 'archive']).out, /changed after verification/);
+  assert.match(r.sdd(['gate', 'ship']).out, /changed after verification/);
 });
 
-test('archive needs the capability file and the threat model to cite the change', () => {
+test('ship needs the capability file and the threat model to cite the change', () => {
   const r = repo();
   implemented(r);
   r.file('verify.md', 'Verdict: pass\n');
   r.sdd(['done', 'verify', '--verdict', 'pass']);
-  const out = r.sdd(['done', 'archive']);
+  const out = r.sdd(['done', 'ship']);
   assert.match(out.out, /capabilities\/orders\.md is missing/);
   assert.match(out.out, /threat-model\.md is missing/);
   const specs = path.join(r.dir, '.ai', 'specs');
   fs.mkdirSync(path.join(specs, 'security'), { recursive: true });
   fs.writeFileSync(path.join(specs, 'capabilities', 'orders.md'), `# Capability: orders\nSource: ${r.change()}\n`);
   fs.writeFileSync(path.join(specs, 'security', 'threat-model.md'), `# Threat model\nSource: ${r.change()}\n`);
-  assert.equal(r.sdd(['done', 'archive']).code, 0);
-  assert.match(r.sdd(['status']).out, /the change is archived/);
+  assert.equal(r.sdd(['done', 'ship']).code, 0);
+  assert.match(r.sdd(['status']).out, /the change is shipped/);
+});
+
+test('a change recorded as archived reads as shipped, and the old stage name still works', () => {
+  const r = repo();
+  implemented(r);
+  r.file('verify.md', 'Verdict: pass\n');
+  r.sdd(['done', 'verify', '--verdict', 'pass']);
+  assert.match(r.sdd(['gate', 'archive']).out, /Gate open for ship/);
+  const file = path.join(r.dir, '.ai', 'specs', r.change(), 'change.json');
+  const c = JSON.parse(fs.readFileSync(file, 'utf8'));
+  c.stages.archive = { status: 'done' };
+  delete c.stages.ship;
+  fs.writeFileSync(file, JSON.stringify(c));
+  assert.match(r.sdd(['status']).out, /ship\s+done/);
 });
 
 test('diff-signals reports what the branch added, and skill files are not noise', () => {

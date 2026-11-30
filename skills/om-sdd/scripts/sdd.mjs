@@ -24,14 +24,15 @@ import { spawnSync } from 'node:child_process';
 
 // Security and the readiness review are part of the spec stage: they happen before the one approval,
 // so a control the review adds can never send an approved spec back around the loop.
-const STAGES = ['discover', 'spec', 'mockup', 'implement', 'verify', 'archive'];
+const STAGES = ['discover', 'spec', 'mockup', 'implement', 'verify', 'ship'];
 const SKILL = {
   discover: 'om-sdd-discover', spec: 'om-sdd-spec', mockup: 'om-sdd-mockup',
-  implement: 'om-sdd-implement', verify: 'om-sdd-verify', archive: 'om-sdd-archive',
+  implement: 'om-sdd-implement', verify: 'om-sdd-verify', ship: 'om-sdd-ship',
 };
 
 const BOOLEAN = new Set(['json', 'no-ui', 'unconfirmed']);
-const argv = process.argv.slice(2);
+// The last stage was called archive before it also took over the hand-off; the old name still works.
+const argv = process.argv.slice(2).map((a, i, all) => (a === 'archive' && i === 1 && ['gate', 'done'].includes(all[0]) ? 'ship' : a));
 const flags = {};
 const pos = [];
 for (let i = 0; i < argv.length; i++) {
@@ -81,7 +82,7 @@ function resolveChange(ref) {
     if (hits.length === 1) return hits[0];
     fail(hits.length ? `Ambiguous change "${ref}": ${hits.join(', ')}` : `No change "${ref}". Known: ${all.join(', ') || 'none'}`);
   }
-  const active = all.filter((name) => loadChange(name).stages.archive.status !== 'done');
+  const active = all.filter((name) => loadChange(name).stages.ship.status !== 'done');
   if (active.length === 1) return active[0];
   if (!active.length && all.length) return all[all.length - 1];
   fail(active.length ? `Several active changes, name one: ${active.join(', ')}` : `No active change on this branch (${currentBranch() || 'unknown'}). A change lives on its own branch: switch to it, or start one with node .ai/sdd/sdd.mjs new <slug>`);
@@ -90,6 +91,8 @@ function resolveChange(ref) {
 const changePath = (id, ...rest) => path.join(specsDir(), id, ...rest);
 function loadChange(id) {
   const c = JSON.parse(fs.readFileSync(changePath(id, 'change.json'), 'utf8'));
+  if (c.stages.archive && !c.stages.ship) c.stages.ship = c.stages.archive;
+  delete c.stages.archive;
   for (const stage of STAGES) if (!c.stages[stage]) c.stages[stage] = { status: 'pending' };
   return c;
 }
@@ -221,14 +224,14 @@ function blockers(c, stage) {
     if (!mockupOk) out.push(`mockup is ${s.mockup.status}: approve it (approve mockup) or skip it with a reason`);
   }
   if (stage === 'implement' && c.ui && s.mockup.status === 'approved' && openFeedback(c.id) !== 0) out.push('the mockup has open comments again: resolve them or revise the spec');
-  if (stage === 'verify' || stage === 'archive') {
+  if (stage === 'verify' || stage === 'ship') {
     out.push(...blockers(c, 'implement'));
     // A verifier may correct its report and record it again, as long as the code it verified has not moved.
     const sameCode = stage === 'verify' && c.stages.verify.state && c.stages.verify.state === codeState();
     if (s.implement.status === 'stale') out.push('the code was implemented against an older spec: rerun om-sdd-implement');
     else if (s.implement.status !== 'done' && !sameCode) out.push(`implement is ${s.implement.status}`);
   }
-  if (stage === 'archive') {
+  if (stage === 'ship') {
     if (s.verify.status === 'stale') out.push('the code or verify.md changed after verification: rerun om-sdd-verify');
     else if (!(s.verify.status === 'done' && s.verify.verdict === 'pass')) out.push('verify has not passed');
   }
@@ -472,7 +475,7 @@ function gateGreen(c) {
   return Boolean(c.gate && c.gate.complete && c.gate.results.length && c.gate.results.every((r) => r.code === 0) && c.gate.state === codeState());
 }
 
-function archiveProblems(c) {
+function shipProblems(c) {
   const spec = read(changePath(c.id, 'spec.md')) || '';
   const out = [];
   for (const m of spec.matchAll(/^#{2,6}\s+Capability:\s*([a-z0-9-]+)/gim)) {
@@ -551,7 +554,7 @@ if (cmd === 'init') {
 } else if (cmd === 'status') {
   const c = loadChange(resolveChange(pos[1]));
   const { stages: s } = effective(c);
-  const next = s.archive.status === 'done' ? undefined : STAGES.find((stage) => !['done', 'approved', 'skipped'].includes(s[stage].status));
+  const next = s.ship.status === 'done' ? undefined : STAGES.find((stage) => !['done', 'approved', 'skipped'].includes(s[stage].status));
   const waiting = next ? blockers(c, next) : [];
   if (flags.json) {
     console.log(JSON.stringify({ id: c.id, ui: c.ui, stages: s, next: next || null, blockers: waiting }, null, 2));
@@ -563,7 +566,7 @@ if (cmd === 'init') {
     });
     const steps = planSteps(read(changePath(c.id, 'spec.md')));
     if (steps.length && s.implement.status !== 'pending') console.log(`Plan: ${steps.filter((x) => progressOf(c)[x.id]).length}/${steps.length} steps · gate ${gateGreen(c) ? 'green' : 'not green for the current code'}`);
-    if (!next) console.log('Next: none, the change is archived');
+    if (!next) console.log('Next: none, the change is shipped: a human merges the pull request');
     else if (waiting.length) console.log(`Next: ${next} is blocked\n${waiting.map((b) => '  - ' + b).join('\n')}`);
     else console.log(`Next: ${SKILL[next]}${s[next].status === 'in_review' ? ` (waiting for a human: approve ${next})` : ''}`);
   }
@@ -630,7 +633,7 @@ if (cmd === 'init') {
     const missing = evidence(c).filter((r) => !r.ok);
     if (missing.length) need.push(`no evidence for ${missing.map((r) => r.id).join(', ')}: see the evidence command`);
   }
-  if (stage === 'archive') need.push(...archiveProblems(c));
+  if (stage === 'ship') need.push(...shipProblems(c));
   let review = null;
   if (stage === 'spec') {
     need.push(...checkTrace(c).filter((x) => !/mockup/i.test(x)));

@@ -14,7 +14,7 @@ A spec-driven development workflow for coding agents: seven skills and one state
 | 3 | mockup | `om-sdd-mockup` | high-fidelity mockup, reviewer comments | no open comments, human approves |
 | 4 | implement | `om-sdd-implement` | pull request | all steps done, recorded green gate |
 | 5 | verify | `om-sdd-verify` | `verify.md`, evidence per criterion | every criterion has evidence |
-| 6 | archive | `om-sdd-archive` | `capabilities/*.md`, threat model | a human merges |
+| 6 | ship | `om-sdd-ship` | `capabilities/*.md` and threat model updated in the pull request, which is marked ready for review | a human merges |
 
 Threat modeling and the readiness review used to be separate stages after the spec's approval. Every control they added sent an approved spec back through approval, mockup and review again, and a small change could loop for hours. They now run inside the spec stage: one review covers correctness, security and performance at once, with fixed severities and at most two rounds.
 
