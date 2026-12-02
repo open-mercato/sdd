@@ -1,0 +1,48 @@
+/* Interactive prototype controls use the same tokens as the rendered screens.
+ * Review comments come from the SDD review overlay (review/review.js), not from this file. */
+
+/* Click-through mode */
+.proto-click [data-goto] { cursor: pointer; }
+.proto-click [data-goto]:hover {
+  outline: 2px solid var(--accent-indigo);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+.proto-hints [data-goto] {
+  outline: 2px dashed color-mix(in srgb, var(--accent-indigo) 60%, transparent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+.proto-hints .frame button:not([data-goto]),
+.proto-hints .frame a:not([data-goto]) { opacity: 0.55; }
+
+@keyframes proto-flash {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-indigo) 55%, transparent); }
+  100% { box-shadow: 0 0 0 0.75rem transparent; }
+}
+.screen.proto-arrived .frame { animation: proto-flash 600ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .screen.proto-arrived .frame { animation: none; } }
+
+/* Presentation mode */
+body.proto-focus .doc-head,
+body.proto-focus .screen-meta,
+body.proto-focus .notes { display: none; }
+body.proto-focus .screen { display: none; }
+body.proto-focus .screen.is-current { display: block; margin-top: 0; }
+body.proto-focus .doc { padding-top: 1rem; max-width: none; }
+body.proto-focus .frame { box-shadow: none; border: 0; }
+
+.proto-back {
+  position: fixed; left: 1rem; bottom: 1rem; z-index: var(--z-index-toast);
+  display: none;
+}
+body.proto-focus .proto-back { display: inline-flex; }
+
+/* Toolbar */
+.proto-toolbar { display: flex; align-items: center; gap: 0.375rem; margin-left: auto; }
+
+.proto-toast {
+  position: fixed; right: 1rem; bottom: 1rem; z-index: var(--z-index-toast);
+}
+
+@media print { .doc-toolbar, .proto-back { display: none !important; } }

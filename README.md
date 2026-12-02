@@ -14,7 +14,7 @@ A spec-driven development workflow for coding agents: seven skills and one state
 | 3 | mockup | `om-sdd-mockup` | high-fidelity mockup, reviewer comments | no open comments, human approves |
 | 4 | implement | `om-sdd-implement` | pull request | all steps done, recorded green gate |
 | 5 | verify | `om-sdd-verify` | `verify.md`, evidence per criterion | every criterion has evidence |
-| 6 | archive | `om-sdd-archive` | `capabilities/*.md`, threat model | a human merges |
+| 6 | ship | `om-sdd-ship` | `capabilities/*.md` and threat model updated in the pull request, which is marked ready for review | a human merges |
 
 Threat modeling and the readiness review used to be separate stages after the spec's approval. Every control they added sent an approved spec back through approval, mockup and review again, and a small change could loop for hours. They now run inside the spec stage: one review covers correctness, security and performance at once, with fixed severities and at most two rounds.
 
@@ -58,7 +58,12 @@ Outside a terminal `approve` is refused. Automation that must approve sets `SDD_
 
 ## Mockup review
 
-`om-sdd-mockup` builds the screens from the application's real components and adds one script tag. Reviewers press `C`, click any element and type. Comments land in `mockup/feedback.json` and `mockup/feedback.md` in the change folder, where the agent picks them up: cosmetic comments are fixed in the mockup, anything that changes behavior goes back to the spec.
+For Open Mercato backend screens, `om-sdd-mockup` builds a static, clickable prototype in the change folder from its kit: tokens generated from the app's `globals.css` and stylesheets that reproduce the backend AppShell, DataTable, CrudForm and Kanban anatomy. It needs no running app and leaves nothing in application code. Other surfaces get a dev-only route built from the app's real components. Either way, one script tag adds the review overlay.
+
+```
+node .claude/skills/om-sdd-mockup/scripts/init-prototype.mjs --change .ai/specs/<change>
+```
+ Reviewers press `C`, click any element and type. Comments land in `mockup/feedback.json` and `mockup/feedback.md` in the change folder, where the agent picks them up: cosmetic comments are fixed in the mockup, anything that changes behavior goes back to the spec.
 
 ```
 node .claude/skills/om-sdd-mockup/review/server.mjs --change .ai/specs/<change>

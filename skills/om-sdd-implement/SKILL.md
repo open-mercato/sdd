@@ -24,7 +24,7 @@ Read `.ai/sdd/CONVENTIONS.md` first. Run `node .ai/sdd/sdd.mjs gate implement`; 
 6. **Build UI from the mockup.** The approved mockup is the reference for layout, components, copy and states. Use the same components. Move what is reusable out of the mockup route and delete the route; no `data-sdd-*` attribute and no review script may remain in application code.
 7. **Stop on drift.** If a step cannot be built as specified, or building it would change behavior the spec describes, stop. Report what differs; the fix is a spec revision through `om-sdd-spec`.
 8. **Run the full gate.** `node .ai/sdd/sdd.mjs run-gate` runs every validation command and records the result for the current code. If it outlasts your command timeout, run it again: it continues from the first command that has not passed. Never run the commands by hand instead and call that green, and never edit `validation.commands`. A failing command blocks you even when the cause predates your branch: you never record done on a red gate. Fix it yourself only when the fix lies inside this change's spec. When it needs a behavior change elsewhere, stop and give the owner the options (fix on the base branch as its own change, or widen this spec); scope outranks speed.
-9. **Finish.** `node .ai/sdd/sdd.mjs done implement --pr <number>`; it refuses while steps are open, the gate is not green for the current code, or mockup markup remains. Update the pull request body (what changed for whom, each `AC-n` with its test, anything not done) and mark it ready. With `--auto`, a pull request that depends on an assumption marked `NEEDS HUMAN CONFIRMATION` stays a draft.
+9. **Finish.** `node .ai/sdd/sdd.mjs done implement --pr <number>`; it refuses while steps are open, the gate is not green for the current code, or mockup markup remains. Update the pull request body (what changed for whom, each `AC-n` with its test, anything not done). It stays a draft: `om-sdd-ship` marks it ready once verification has passed and the living specs are in it.
 
 ## After a failed verify
 
@@ -36,4 +36,4 @@ Fix each finding as a new commit on the same branch, never by rewriting history.
 - Never delete, skip or loosen a test, and never silence a check, to get green.
 - Do not wait for CI before reporting. Say which checks are still running.
 - A documentation-only change needs no new tests; it still runs the gate.
-- The pull request is the deliverable. Merging is a human decision.
+- The pull request is the deliverable. Merging is a human decision, after ship.
