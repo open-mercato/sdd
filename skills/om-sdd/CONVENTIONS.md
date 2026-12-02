@@ -24,7 +24,8 @@ Threat modeling and the readiness review are part of the spec stage, before its 
     ├── brief.md                     one initiative (may be shared by several changes)
     ├── spec.md                      includes ## Security: threats (T-n), decisions, security criteria (SEC-n)
     ├── review.md                    the independent review of the spec, with its verdict
-    ├── mockup/                      README.md, feedback.json, feedback.md, screenshots/ (the lasting reference)
+    ├── mockup/                      prototype (index.html, kit CSS, tokens.css) or a README pointing at the in-app route;
+    │                                README.md, feedback.json, feedback.md, screenshots/ (the lasting reference)
     ├── screenshots/                 browser evidence, AC-<n>-<slug>.png
     └── verify.md
 ```
