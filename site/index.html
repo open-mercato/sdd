@@ -64,7 +64,7 @@ button{font:inherit;cursor:pointer}
 .flowwrap{position:relative;margin-top:84px}
 .track{position:absolute;top:27px;left:var(--a,7%);width:var(--len,86%);height:2px;background:var(--line);border-radius:2px}
 .track .fill{display:block;height:100%;width:var(--p,0px);background:var(--black);border-radius:2px;transition:width .7s cubic-bezier(.6,0,.2,1),height .35s ease}
-.flow{position:relative;list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(6,1fr)}
+.flow{position:relative;list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(5,1fr)}
 .flow li{display:flex;flex-direction:column;align-items:center;text-align:center;cursor:pointer;min-width:0}
 .dot{width:56px;height:56px;border-radius:50%;border:1.5px solid var(--line);background:#fff;display:grid;place-items:center;padding:0;position:relative;transition:background .35s,border-color .35s,box-shadow .35s}
 .dot svg{width:24px;height:24px;fill:none;stroke:var(--pale);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;transition:stroke .35s}
@@ -80,7 +80,7 @@ button{font:inherit;cursor:pointer}
 .flow li.active .name,.flow li.done .name{color:var(--black)}
 .label .opt{font:400 10px var(--mono);color:var(--pale);letter-spacing:.04em}
 .flow .body{display:none}
-.loop{position:absolute;top:-30px;left:calc(100%/6*1.5);width:calc(100%/6);height:22px;border:1.5px dashed var(--violet);border-bottom:0;border-radius:60px 60px 0 0;pointer-events:none}
+.loop{position:absolute;top:-30px;left:calc(100%/5*.5);width:calc(100%/5);height:22px;border:1.5px dashed var(--violet);border-bottom:0;border-radius:60px 60px 0 0;pointer-events:none}
 .loop::before{content:'';position:absolute;left:-5.5px;bottom:-7px;border:5px solid transparent;border-top:7px solid var(--violet);border-bottom:0}
 .loop span{position:absolute;left:50%;top:-24px;transform:translateX(-50%);white-space:nowrap;font:500 10px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:#7A5FD0}
 
@@ -122,6 +122,24 @@ button{font:inherit;cursor:pointer}
   .body dd.cmd::before{color:var(--green-text)}
   .panel{display:none}
 }
+
+/* Tracks */
+.tracks{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:48px}
+.tcard{border:1px solid var(--line);border-radius:14px;padding:26px;display:flex;flex-direction:column;gap:14px;background:#fff}
+.tcard.feature{border-color:var(--black)}
+.tcard h3{margin:0;font-size:22px;letter-spacing:-.03em;font-weight:600;color:var(--black);display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.tcard h3 small{font:500 10.5px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--green-text)}
+.tcard p{margin:0;font-size:15px;color:var(--muted)}
+.tcard .eg{font-size:14px;color:var(--ink)}
+.chips{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chips li{font:500 12px var(--mono);padding:5px 9px;border-radius:6px;background:var(--fill);border:1px solid var(--line-soft);color:var(--ink)}
+.chips{gap:6px 18px}
+.chips li{position:relative}
+.chips li+li::before{content:'→';position:absolute;left:-14px;top:50%;transform:translateY(-50%);color:var(--pale);font-weight:400}
+.chips li.h{background:var(--black);border-color:var(--black);color:#fff}
+.tcard .who{margin-top:auto;padding-top:14px;border-top:1px solid var(--line-soft);font:400 12px var(--mono);color:var(--muted)}
+.route{margin-top:28px;font-size:15px;color:var(--muted);max-width:760px}
+.route b{color:var(--ink);font-weight:600}
 
 /* Principles */
 .why{display:grid;grid-template-columns:repeat(3,1fr);gap:40px}
@@ -165,6 +183,7 @@ code{font:500 .88em var(--mono);background:var(--fill);border:1px solid var(--li
 
 @media(max-width:900px){
   .why{grid-template-columns:1fr;gap:28px}
+  .tracks{grid-template-columns:1fr}
 }
 @media(max-width:600px){
   .wrap{padding:0 20px}
@@ -196,6 +215,7 @@ code{font:500 .88em var(--mono);background:var(--fill);border:1px solid var(--li
       <span>Open Mercato</span><small>SDD</small>
     </a>
     <nav class="nav" aria-label="Main">
+      <a href="#tracks">Tracks</a>
       <a href="#workflow">Workflow</a>
       <a href="#skills">Skills</a>
       <a href="#why">Why</a>
@@ -211,69 +231,93 @@ code{font:500 .88em var(--mono);background:var(--fill);border:1px solid var(--li
     <div class="wrap">
       <p class="eyebrow"><i></i>Spec-driven development</p>
       <h1>Specify it.<br>Mock it up.<br><mark>Ship it.</mark></h1>
-      <p class="lead">A spec-first workflow for building with AI agents. Agree on one spec, review a high-fidelity mockup, then ship code that is verified against both.</p>
+      <p class="lead">A spec-first workflow for building with AI agents, sized to the change. A small fix goes straight to code, a bug is reproduced before it is fixed, and a feature gets one spec, a high-fidelity mockup and code verified against both.</p>
       <div class="actions">
-        <a class="btn" href="#workflow">See how it works</a>
+        <a class="btn" href="#tracks">See how it works</a>
         <a class="btn btn-ghost" href="https://github.com/open-mercato/skills" target="_blank" rel="noopener">Explore the skills ↗</a>
       </div>
-      <p class="status">Preview · seven skills and one state script</p>
+      <p class="status">Preview · eight skills and one state script</p>
+    </div>
+  </section>
+
+  <section class="section" id="tracks">
+    <div class="wrap">
+      <p class="eyebrow"><i></i>Tracks</p>
+      <h2>Three tracks. Sized to the change.</h2>
+      <p class="intro">Moving a button should not need a threat model. The entry skill reads the request and the code, picks a track and starts the change on its own branch.</p>
+      <div class="tracks">
+        <div class="tcard">
+          <h3>Quick <small>minutes</small></h3>
+          <p class="eg">Move a button, reword a label, fix a style, change a default.</p>
+          <ul class="chips" aria-label="Quick track steps"><li>Implement</li><li>Verify</li><li>Ship</li></ul>
+          <p>A few lines in <code>change.md</code>, at most three criteria, a test or screenshot for each. If the diff touches permissions, tenancy, money, a schema, dependencies or a public export, the script refuses it and the change becomes a feature. The code stays.</p>
+          <p class="who">Human: merges the pull request</p>
+        </div>
+        <div class="tcard">
+          <h3>Bug <small>red, then green</small></h3>
+          <p class="eg">Something that exists behaves differently from what was intended.</p>
+          <ul class="chips" aria-label="Bug track steps"><li>Diagnose</li><li>Implement</li><li>Verify</li><li>Ship</li></ul>
+          <p>A failing test is recorded before any fix and must pass after it. <code>bug.md</code> names the root cause and searches where else the same cause occurs. What the fix leaves behind is filed as an issue.</p>
+          <p class="who">Human: merges the pull request</p>
+        </div>
+        <div class="tcard feature">
+          <h3>Feature <small>full path</small></h3>
+          <p class="eg">Everything else: new data, new rules, new screens, anything about who may do what.</p>
+          <ul class="chips" aria-label="Feature track steps"><li>Spec</li><li class="h">Approve</li><li>Mockup</li><li class="h">Approve</li><li>Implement</li><li>Verify</li><li>Ship</li></ul>
+          <p>One spec with scope, criteria, threats, a performance budget and the plan, reviewed once. Then a clickable mockup, then code verified against both.</p>
+          <p class="who">Human: approves the spec and the mockup, merges</p>
+        </div>
+      </div>
+      <p class="route"><b>The diff decides, not the label.</b> An agent may call a change quick; the state script checks what the branch actually touches before it records it. A change can move up to a feature at any time, never down.</p>
     </div>
   </section>
 
   <section class="section" id="workflow">
     <div class="wrap">
       <p class="eyebrow"><i></i>Workflow</p>
-      <h2>Six steps. One path.</h2>
-      <p class="intro">Each step is one skill and leaves one artifact behind. The next step builds on it.</p>
+      <h2>The feature track, step by step.</h2>
+      <p class="intro">Each step is one skill and leaves one artifact behind. Quick changes and bugs end with the same verify and ship steps.</p>
       <div class="flowwrap" id="flow">
         <div class="track"><span class="fill"></span></div>
         <div class="loop" aria-hidden="true"><span>Feedback updates the spec</span></div>
         <ol class="flow">
         <li>
-          <button class="dot" type="button" aria-label="Step 1: Discover"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9"/><path d="m21 21 8 8"/></svg></button>
-          <div class="label"><span class="num">01</span><span class="name">Discover</span></div>
+          <button class="dot" type="button" aria-label="Step 1: Spec + Plan"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 3h13l6 6v20H8zM21 3v7h6M12 17h11M12 22h9"/></svg></button>
+          <div class="label"><span class="num">01</span><span class="name">Spec + Plan</span></div>
           <div class="body">
-            <div><span class="step">01 / Discover</span><h3>One initiative, one page.</h3><p>Scope a single initiative: outcome, problem, rules and the slices it ships in. Requirements you already have are indexed, not rewritten.</p></div>
-            <dl><div><dt>Skill</dt><dd class="cmd">om-sdd-discover</dd></div><div><dt>Produces</dt><dd>brief.md</dd></div><div><dt>Gate</dt><dd>Owner confirms scope</dd></div></dl>
-          </div>
-        </li>
-        <li>
-          <button class="dot" type="button" aria-label="Step 2: Spec + Plan"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 3h13l6 6v20H8zM21 3v7h6M12 17h11M12 22h9"/></svg></button>
-          <div class="label"><span class="num">02</span><span class="name">Spec + Plan</span></div>
-          <div class="body">
-            <div><span class="step">02 / Spec + Plan</span><h3>One spec: behavior, security, plan.</h3><p>Acceptance criteria, a threat model with security criteria, performance limits and phased steps in one document. One independent review looks for errors and for performance risks before a human approves.</p></div>
+            <div><span class="step">01 / Spec + Plan</span><h3>One spec: scope, behavior, security, plan.</h3><p>Outcome and scope, acceptance criteria, a threat model with security criteria, performance limits and phased steps in one document. One independent review looks for errors and for performance risks before a human approves.</p></div>
             <dl><div><dt>Skill</dt><dd class="cmd">om-sdd-spec</dd></div><div><dt>Produces</dt><dd>spec.md · review.md</dd></div><div><dt>Gate</dt><dd>Review not no-go · human approval, which also accepts risks</dd></div></dl>
           </div>
         </li>
         <li>
-          <button class="dot" type="button" aria-label="Step 3: Mockup"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="4" width="26" height="24" rx="2"/><path d="M3 10h26m-17 5 9 5-9 5z"/></svg></button>
-          <div class="label"><span class="num">03</span><span class="name">Mockup</span><span class="opt">UI changes only</span></div>
+          <button class="dot" type="button" aria-label="Step 2: Mockup"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="4" width="26" height="24" rx="2"/><path d="M3 10h26m-17 5 9 5-9 5z"/></svg></button>
+          <div class="label"><span class="num">02</span><span class="name">Mockup</span><span class="opt">UI changes only</span></div>
           <div class="body">
-            <div><span class="step">03 / Mockup</span><h3>See it before it is built.</h3><p>A high-fidelity, clickable mockup built from your app’s real components. Reviewers click any element to comment and the agent picks the comments up.</p></div>
+            <div><span class="step">02 / Mockup</span><h3>See it before it is built.</h3><p>A high-fidelity, clickable mockup built from your app’s real components. Reviewers click any element to comment and the agent picks the comments up.</p></div>
             <dl><div><dt>Skill</dt><dd class="cmd">om-sdd-mockup</dd></div><div><dt>Produces</dt><dd>mockup/ · feedback.md</dd></div><div><dt>Gate</dt><dd>No open comments · human approval</dd></div></dl>
           </div>
         </li>
         <li>
-          <button class="dot" type="button" aria-label="Step 4: Implement"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="m12 7-9 9 9 9m8-18 9 9-9 9M18 4l-4 24"/></svg></button>
-          <div class="label"><span class="num">04</span><span class="name">Implement</span></div>
+          <button class="dot" type="button" aria-label="Step 3: Implement"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="m12 7-9 9 9 9m8-18 9 9-9 9M18 4l-4 24"/></svg></button>
+          <div class="label"><span class="num">03</span><span class="name">Implement</span></div>
           <div class="body">
-            <div><span class="step">04 / Implement</span><h3>Build against the agreed artifacts.</h3><p>One plan step at a time on its own branch, a test for every acceptance and security criterion, UI built from the approved mockup.</p></div>
+            <div><span class="step">03 / Implement</span><h3>Build against the agreed artifacts.</h3><p>One plan step at a time on its own branch, a test for every acceptance and security criterion, UI built from the approved mockup.</p></div>
             <dl><div><dt>Skill</dt><dd class="cmd">om-sdd-implement</dd></div><div><dt>Produces</dt><dd>Pull request</dd></div><div><dt>Gate</dt><dd>All steps done · recorded green gate</dd></div></dl>
           </div>
         </li>
         <li>
-          <button class="dot" type="button" aria-label="Step 5: Verify"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="m5 10 4 4 5-7M18 10h11M5 23l4 4 5-7M18 23h11"/></svg></button>
-          <div class="label"><span class="num">05</span><span class="name">Verify</span></div>
+          <button class="dot" type="button" aria-label="Step 4: Verify"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="m5 10 4 4 5-7M18 10h11M5 23l4 4 5-7M18 23h11"/></svg></button>
+          <div class="label"><span class="num">04</span><span class="name">Verify</span></div>
           <div class="body">
-            <div><span class="step">05 / Verify</span><h3>Verify what actually shipped.</h3><p>Independent review and QA. Every criterion gets evidence: a passing test or a browser walkthrough.</p></div>
+            <div><span class="step">04 / Verify</span><h3>Verify what actually shipped.</h3><p>Independent review and QA on every track. Every criterion gets evidence: a passing test or a browser walkthrough.</p></div>
             <dl><div><dt>Skill</dt><dd class="cmd">om-sdd-verify</dd></div><div><dt>Produces</dt><dd>verify.md</dd></div><div><dt>Gate</dt><dd>Every criterion has evidence</dd></div></dl>
           </div>
         </li>
         <li>
-          <button class="dot" type="button" aria-label="Step 6: Ship"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 16 28 5l-7 23-6-9z"/><path d="m15 19 13-14"/></svg></button>
-          <div class="label"><span class="num">06</span><span class="name">Ship</span></div>
+          <button class="dot" type="button" aria-label="Step 5: Ship"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 16 28 5l-7 23-6-9z"/><path d="m15 19 13-14"/></svg></button>
+          <div class="label"><span class="num">05</span><span class="name">Ship</span></div>
           <div class="body">
-            <div><span class="step">06 / Ship</span><h3>Hand over a pull request ready to merge.</h3><p>Fold the change into the living capability specs and the threat model in the same pull request as the code, then mark it ready for review.</p></div>
+            <div><span class="step">05 / Ship</span><h3>Hand over a pull request ready to merge.</h3><p>Fold the change into the living capability specs and the threat model in the same pull request as the code, then mark it ready for review.</p></div>
             <dl><div><dt>Skill</dt><dd class="cmd">om-sdd-ship</dd></div><div><dt>Produces</dt><dd>capabilities/*.md · threat model</dd></div><div><dt>Gate</dt><dd>A human merges</dd></div></dl>
           </div>
         </li>
@@ -287,17 +331,20 @@ code{font:500 .88em var(--mono);background:var(--fill);border:1px solid var(--li
   <section class="section" id="skills">
     <div class="wrap">
       <p class="eyebrow"><i></i>Skills</p>
-      <h2>Seven skills. One job each.</h2>
-      <p class="intro">What the agent does inside each skill, in order. One entry point, then one skill per step.</p>
+      <h2>Eight skills. One job each.</h2>
+      <p class="intro">What the agent does inside each skill, in order. One entry point, one skill per track for quick changes and bugs, one per step for features.</p>
       <div class="faq skills">
-        <details class="skill" open><summary><span class="sk"><code>om-sdd</code><span class="sd">Sets up the repository, starts a change and says what runs next.</span></span></summary>
-          <ol><li>Vendors the state script and the conventions into the repository</li><li>Creates the change folder and its state file</li><li>Reads the state and names the next skill, or what blocks it</li><li>Hands the approval commands to a human and never approves itself</li></ol>
+        <details class="skill" open><summary><span class="sk"><code>om-sdd</code><span class="sd">Sets up the repository, picks the track for new work and says what runs next.</span></span></summary>
+          <ol><li>Vendors the state script and the conventions into the repository</li><li>Reads the request and the code, and picks quick, bug or feature by fixed rules</li><li>Creates the change folder, its state file and its branch</li><li>Reads the state and names the next skill, or what blocks it</li><li>Hands the approval commands to a human and never approves itself</li></ol>
           <p class="leaves">Leaves <code>.ai/sdd/ · change.json</code></p></details>
-        <details class="skill"><summary><span class="sk"><code>om-sdd-discover</code><span class="sd">Turns a request into a one-page brief for one initiative.</span></span></summary>
-          <ol><li>Reads the request, linked issues and the affected code before asking anything</li><li>Asks only the two or three questions that could change scope</li><li>Writes one page: outcome, problem, scope, rules and slices</li><li>Tags every claim as evidence or as an assumption</li><li>With existing requirements: indexes the document instead of interviewing, lists what it leaves unanswered, and pins its version</li><li>Gets a skeptical read from a fresh-context agent, then confirms scope with the owner</li></ol>
-          <p class="leaves">Leaves <code>brief.md</code></p></details>
+        <details class="skill"><summary><span class="sk"><code>om-sdd-quick</code><span class="sd">Takes a small change from a few lines to a pull request, no spec and no approval.</span></span></summary>
+          <ol><li>Reads the code first, and moves the change to the feature track if it needs a field, a route or a permission</li><li>Writes <code>change.md</code>: why, and one to three criteria</li><li>Implements it with a test per criterion, or a screenshot for a visual one</li><li>Runs the gate; the script refuses the change if the diff touches a risk area, and the agent escalates instead of trimming</li></ol>
+          <p class="leaves">Leaves <code>change.md · pull request</code></p></details>
+        <details class="skill"><summary><span class="sk"><code>om-sdd-fix</code><span class="sd">Reproduces a bug, finds its cause and how far it reaches, then fixes it.</span></span></summary>
+          <ol><li>Writes the smallest failing test and records it red before touching the code</li><li>Follows the failure to the line that is wrong, not the line where it shows</li><li>Searches the application for the same cause and judges every place found</li><li>Fixes the places that share the cause; files an issue for everything else</li><li>Records the reproduction green for the fixed code and runs the gate</li></ol>
+          <p class="leaves">Leaves <code>bug.md · pull request · follow-up issues</code></p></details>
         <details class="skill"><summary><span class="sk"><code>om-sdd-spec</code><span class="sd">Writes one spec that contains its own implementation plan.</span></span></summary>
-          <ol><li>Loads the brief, the code, the capability specs and the threat model the change touches</li><li>Writes a skeleton with open questions and stops for answers</li><li>Describes behavior as numbered acceptance criteria</li><li>Models the threats in the same document: mitigate each with a security criterion, or accept it for a human to approve</li><li>Bounds performance: query counts, payload sizes, pagination and limits</li><li>Plans phases and steps, each naming its criteria and its test; a deterministic check confirms every criterion is planned</li><li>Has one fresh-context agent review it for errors and performance, at most two rounds, then waits for human approval</li></ol>
+          <ol><li>Loads the request, the code, the capability specs and the threat model the change touches</li><li>Settles outcome and scope; a request with several shippable parts becomes several changes</li><li>Writes a skeleton with open questions and stops for answers</li><li>Describes behavior as numbered acceptance criteria</li><li>Models the threats in the same document: mitigate each with a security criterion, or accept it for a human to approve</li><li>Bounds performance: query counts, payload sizes, pagination and limits</li><li>Plans phases and steps, each naming its criteria and its test; a deterministic check confirms every criterion is planned</li><li>Has one fresh-context agent review it for errors and performance, at most two rounds, then waits for human approval</li></ol>
           <p class="leaves">Leaves <code>spec.md · review.md</code></p></details>
         <details class="skill"><summary><span class="sk"><code>om-sdd-mockup</code><span class="sd">Builds a high-fidelity mockup from the real design system and collects comments.</span></span></summary>
           <ol><li>Lists every screen and state the acceptance criteria need</li><li>For Open Mercato backend screens, builds a static prototype from the kit: the app’s own tokens and the real AppShell, DataTable and CrudForm anatomy</li><li>Elsewhere, builds a dev-only route with the app’s real components and fixture data</li><li>Tags elements so each maps to a screen, a name and a criterion</li><li>Wires click-through navigation and adds the review overlay: press C, click any element, comment</li><li>Checks every screen in a browser, light and dark</li><li>Fixes cosmetic comments and sends anything that changes behavior back to the spec</li></ol>
@@ -305,7 +352,7 @@ code{font:500 .88em var(--mono);background:var(--fill);border:1px solid var(--li
         <details class="skill"><summary><span class="sk"><code>om-sdd-implement</code><span class="sd">Implements the approved spec step by step on a resumable pull request.</span></span></summary>
           <ol><li>Works on its own branch and opens a draft pull request after the first commit</li><li>Takes one plan step at a time and records each with its commit, so an interrupted run resumes</li><li>Pins current behavior with a test before changing it, and writes a test for every acceptance and security criterion</li><li>Builds UI from the approved mockup, with the same components</li><li>Runs the full validation gate; the script refuses “done” without a green run for the current code</li><li>Stops and reports when the code cannot match the spec</li></ol>
           <p class="leaves">Leaves <code>Pull request</code></p></details>
-        <details class="skill"><summary><span class="sk"><code>om-sdd-verify</code><span class="sd">Reviews and tests the pull request against the spec and the mockup, with evidence per criterion.</span></span></summary>
+        <details class="skill"><summary><span class="sk"><code>om-sdd-verify</code><span class="sd">Reviews and tests the pull request against the change’s criteria, on every track, with evidence per criterion.</span></span></summary>
           <ol><li>Reviews from a context that did not write the code, and never fixes it</li><li>Starts from deterministic diff signals: removed exports, destructive migrations, code without tests, silenced checks</li><li>Runs the validation gate itself instead of trusting reported results</li><li>Walks every UI criterion in a real browser and compares each screen with the approved mockup</li><li>Builds the evidence table: every acceptance and security criterion needs a test or a screenshot</li><li>Returns pass or fail by rule: any blocker, or any unwaived major, fails</li></ol>
           <p class="leaves">Leaves <code>verify.md</code></p></details>
         <details class="skill"><summary><span class="sk"><code>om-sdd-ship</code><span class="sd">Folds the change into the living description of the system and hands over the pull request.</span></span></summary>
@@ -321,8 +368,8 @@ code{font:500 .88em var(--mono);background:var(--fill);border:1px solid var(--li
       <h2>Less rework. More confidence.</h2>
       <p class="intro">Three rules keep the process small.</p>
       <div class="why">
-        <div><h3>One spec, one plan</h3><p>Requirements, architecture and tasks live in a single document. No competing planning docs.</p></div>
-        <div><h3>Mockup before code</h3><p>A high-fidelity mockup replaces the separate UX design phase and becomes an acceptance artifact.</p></div>
+        <div><h3>Sized to the change</h3><p>A label change is not a project. Quick changes and bugs skip the spec; the diff, not the agent, decides when that is safe.</p></div>
+        <div><h3>One spec, one plan</h3><p>For a feature, scope, requirements, security and tasks live in one document, reviewed once and approved once.</p></div>
         <div><h3>Evidence, not promises</h3><p>Review and QA check the result against what the team actually agreed to build.</p></div>
       </div>
     </div>
@@ -336,7 +383,9 @@ code{font:500 .88em var(--mono);background:var(--fill);border:1px solid var(--li
         <details><summary>Is the implementation plan a separate phase?</summary><p>No. <code>om-sdd-spec</code> writes it together with the specification.</p></details>
         <details><summary>Do I need a UX design phase?</summary><p>No. The mockup is built after the spec, from your application’s real components.</p></details>
         <details><summary>What if the mockup changes the requirements?</summary><p>Cosmetic comments are fixed in the mockup. Anything that changes behavior goes back to the spec, which is then approved again.</p></details>
-        <details><summary>I already have requirements. Do I still run Discover?</summary><p>Yes, but it takes minutes. Discover indexes your document instead of interviewing, flags what it leaves open, and pins its version so a later change is noticed.</p></details>
+        <details><summary>Does every change need a spec?</summary><p>No. Only features do. A quick change is described in a few lines of <code>change.md</code>, a bug in <code>bug.md</code>, and both go straight to code. Both are still verified independently.</p></details>
+        <details><summary>What stops the agent from calling everything quick?</summary><p>The state script. Before it records a quick change it checks the diff: permissions, tenancy, money, migrations, schemas, dependencies, public exports and more than eight source files each send the change to the feature track.</p></details>
+        <details><summary>I already have requirements. Where do they go?</summary><p>Start a feature with <code>--source</code> and the document. The spec indexes it instead of interviewing, asks only what it leaves open, and is pinned to its version, so a later edit of the document is noticed.</p></details>
         <details><summary>Is the security section a penetration test?</summary><p>No. It is design-level threat modeling that produces required tests. It does not replace a penetration test for high-risk changes.</p></details>
         <details><summary>Is it available today?</summary><p>The <code>om-sdd</code> skills are in preview and are not yet part of the public skills repository.</p></details>
       </div>
@@ -347,7 +396,7 @@ code{font:500 .88em var(--mono);background:var(--fill);border:1px solid var(--li
     <div class="wrap">
       <p class="eyebrow"><i></i>Build with intent</p>
       <h2>Build the right thing.<br><span>Then ship it.</span></h2>
-      <p>Seven skills, one state script, no new infrastructure.</p>
+      <p>Eight skills, one state script, no new infrastructure.</p>
       <a class="btn btn-green" href="https://github.com/open-mercato/skills" target="_blank" rel="noopener">See Open Mercato Skills ↗</a>
     </div>
   </section>

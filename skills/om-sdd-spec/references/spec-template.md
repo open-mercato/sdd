@@ -1,15 +1,25 @@
 # <Title>
 
-Brief: <path to brief.md>
+Source: <path of the requirements document, when the change has one>
 
 ## TLDR
 Two or three sentences: who needs this, what happens today, what will happen instead.
 
+## Outcome
+What is true for whom when this is done, and how we will know.
+
 ## Problem
-What is being solved and the evidence that it matters.
+What is being solved and the evidence that it matters (a ticket, a call note, a line of code). Unsupported claims are tagged [ASSUMPTION].
+
+## Scope
+In: ...
+Out: ...
 
 ## Open Questions
 - Q1: <question, answerable with a word or a choice>
+
+## Later slices
+Independently shippable parts left for their own changes, one line each. Omit when there are none.
 
 ## Solution
 The approach in a paragraph. Alternatives considered and why they lost.

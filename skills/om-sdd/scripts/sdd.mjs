@@ -2,13 +2,15 @@
 // SDD state and gates. No dependencies, no model: every answer here is deterministic.
 //
 //   node sdd.mjs init
-//   node sdd.mjs new <slug> [--title "..."] [--no-ui] [--brief <existing brief.md>] [--source <requirements file>]
+//   node sdd.mjs new <slug> --track quick|feature|bug [--title "..."] [--no-ui] [--source <requirements file>]
 //   node sdd.mjs status [change] [--json]
 //   node sdd.mjs gate <stage> [change]          exit 0 when the stage may start
-//   node sdd.mjs check [change]                 traceability: criteria, plan, mockup, feedback
-//   node sdd.mjs approve <spec|mockup> [change] [--by <name>]
-//   node sdd.mjs done <stage> [change] [--verdict <v>] [--pr <n>] [--unconfirmed]   (discover only: no owner was available)
+//   node sdd.mjs check [change]                 the change document: criteria, plan, security, mockup, feedback
+//   node sdd.mjs approve <spec|mockup> [change] [--by <name>]       feature track only
+//   node sdd.mjs done <stage> [change] [--verdict <v>] [--pr <n>] [--unreproducible --reason "..."]
 //   node sdd.mjs skip mockup [change] --reason "..."
+//   node sdd.mjs repro [change] [--command "<test command>"]        bug track: red before the fix, green after
+//   node sdd.mjs escalate feature [change]       a quick change or a bug that turned out to need a spec
 //
 //   node sdd.mjs plan [change]                  plan steps and their progress
 //   node sdd.mjs step next|done <id> [change] [--sha <sha>]
@@ -22,17 +24,33 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
-// Security and the readiness review are part of the spec stage: they happen before the one approval,
-// so a control the review adds can never send an approved spec back around the loop.
-const STAGES = ['discover', 'spec', 'mockup', 'implement', 'verify', 'ship'];
-const SKILL = {
-  discover: 'om-sdd-discover', spec: 'om-sdd-spec', mockup: 'om-sdd-mockup',
-  implement: 'om-sdd-implement', verify: 'om-sdd-verify', ship: 'om-sdd-ship',
+// Every change takes one track, chosen when it starts. A feature gets the full path; security and the
+// readiness review are part of its spec stage, so a control the review adds never sends an approved spec
+// back around the loop. A quick change and a bug skip the spec, and the script checks the diff to make
+// sure a quick change really is small.
+const TRACKS = {
+  feature: {
+    doc: 'spec.md', branch: 'feat',
+    stages: ['spec', 'mockup', 'implement', 'verify', 'ship'],
+    skill: { spec: 'om-sdd-spec', mockup: 'om-sdd-mockup', implement: 'om-sdd-implement', verify: 'om-sdd-verify', ship: 'om-sdd-ship' },
+  },
+  quick: {
+    doc: 'change.md', branch: 'feat',
+    stages: ['implement', 'verify', 'ship'],
+    skill: { implement: 'om-sdd-quick', verify: 'om-sdd-verify', ship: 'om-sdd-ship' },
+  },
+  bug: {
+    doc: 'bug.md', branch: 'fix',
+    stages: ['diagnose', 'implement', 'verify', 'ship'],
+    skill: { diagnose: 'om-sdd-fix', implement: 'om-sdd-fix', verify: 'om-sdd-verify', ship: 'om-sdd-ship' },
+  },
 };
+// What a quick change may not do. Past these limits it needs a spec, a threat model and a review.
+const QUICK_MAX_CRITERIA = 3;
+const QUICK_MAX_SOURCE_FILES = 8;
 
-const BOOLEAN = new Set(['json', 'no-ui', 'unconfirmed']);
-// The last stage was called archive before it also took over the hand-off; the old name still works.
-const argv = process.argv.slice(2).map((a, i, all) => (a === 'archive' && i === 1 && ['gate', 'done'].includes(all[0]) ? 'ship' : a));
+const BOOLEAN = new Set(['json', 'no-ui', 'unreproducible']);
+const argv = process.argv.slice(2);
 const flags = {};
 const pos = [];
 for (let i = 0; i < argv.length; i++) {
@@ -51,7 +69,7 @@ const startDir = process.cwd();
 const topLevel = (git(['rev-parse', '--show-toplevel']) || '').trim();
 if (topLevel) {
   process.chdir(topLevel);
-  for (const key of ['source', 'brief']) {
+  for (const key of ['source']) {
     if (flags[key] && flags[key] !== true) flags[key] = path.relative(topLevel, path.resolve(startDir, flags[key])) || '.';
   }
 }
@@ -91,11 +109,13 @@ function resolveChange(ref) {
 const changePath = (id, ...rest) => path.join(specsDir(), id, ...rest);
 function loadChange(id) {
   const c = JSON.parse(fs.readFileSync(changePath(id, 'change.json'), 'utf8'));
-  if (c.stages.archive && !c.stages.ship) c.stages.ship = c.stages.archive;
-  delete c.stages.archive;
-  for (const stage of STAGES) if (!c.stages[stage]) c.stages[stage] = { status: 'pending' };
+  if (!TRACKS[c.track]) fail(`${id} has no track. Start the change again with: new <slug> --track quick|feature|bug`);
+  for (const stage of TRACKS[c.track].stages) if (!c.stages[stage]) c.stages[stage] = { status: 'pending' };
   return c;
 }
+const stagesOf = (c) => TRACKS[c.track].stages;
+const docName = (c) => TRACKS[c.track].doc;
+const docText = (c) => read(changePath(c.id, docName(c)));
 const saveChange = (c) => fs.writeFileSync(changePath(c.id, 'change.json'), JSON.stringify(c, null, 2) + '\n');
 
 const PLAN = /^#{1,6}\s+(implementation\s+)?plan\s*$/i;
@@ -125,16 +145,11 @@ const mentioned = (text) => new Set((text || '').toUpperCase().match(/AC-\d+/g) 
 const idsIn = (text) => new Set((text || '').toUpperCase().match(/\b(AC|SEC)-\d+\b/g) || []);
 
 // The spec's "## Security" section: threats (T-n) with a decision, and security criteria (SEC-n) that
-// prove the mitigations. Changes started before security moved into the spec keep their security.md.
+// prove the mitigations.
 const SECURITY = /^#{1,6}\s+security\s*$/i;
-function securityText(id) {
-  const spec = read(changePath(id, 'spec.md'));
-  const inSpec = spec === null ? null : section(spec, SECURITY);
-  return inSpec !== null ? inSpec : read(changePath(id, 'security.md'));
-}
-
 function security(id) {
-  const md = securityText(id);
+  const spec = read(changePath(id, 'spec.md'));
+  const md = spec === null ? null : section(spec, SECURITY);
   if (md === null) return null;
   const threats = [];
   let cur = null;
@@ -190,45 +205,48 @@ const planHash = (c) => sha(section(read(changePath(c.id, 'spec.md')) || '', PLA
 const progressOf = (c) => (!c.planHash || c.planHash === planHash(c) ? c.progress || {} : {});
 
 function effective(c) {
-  const spec = read(changePath(c.id, 'spec.md'));
-  const now = spec === null ? null : sha(spec);
+  const doc = docText(c);
+  const now = doc === null ? null : sha(doc);
   const s = JSON.parse(JSON.stringify(c.stages));
-  if (s.spec.status === 'approved' && s.spec.hash !== now) s.spec.status = 'stale';
-  if (c.source) {
-    const src = read(c.source.path);
-    if (src === null || sha(src) !== c.source.hash) {
-      if (s.discover.status === 'done') s.discover.status = 'stale';
-      if (s.spec.status === 'approved') s.spec.status = 'stale';
-    } else if (s.spec.status === 'approved' && s.spec.sourceHash !== c.source.hash) s.spec.status = 'stale';
+  if (c.track === 'feature') {
+    if (s.spec.status === 'approved' && s.spec.hash !== now) s.spec.status = 'stale';
+    // A spec written from a requirements document is approved against one version of it.
+    if (c.source && s.spec.status === 'approved') {
+      const src = read(c.source.path);
+      if (src === null || sha(src) !== s.spec.sourceHash) s.spec.status = 'stale';
+    }
+    if (s.mockup.status === 'approved' && (s.spec.status !== 'approved' || s.mockup.specHash !== now)) s.mockup.status = 'stale';
   }
-  if (s.mockup.status === 'approved' && (s.spec.status !== 'approved' || s.mockup.specHash !== now)) s.mockup.status = 'stale';
   // A report edited after its stage was recorded no longer says what was decided.
   if (s.verify.status === 'done' && s.verify.fileHash && fileHash(c.id, 'verify.md') !== s.verify.fileHash) s.verify.status = 'stale';
-  if (s.implement.status === 'done' && s.implement.specHash && (s.spec.status !== 'approved' || s.implement.specHash !== now)) s.implement.status = 'stale';
+  const specOk = c.track !== 'feature' || s.spec.status === 'approved';
+  if (s.implement.status === 'done' && s.implement.docHash && (!specOk || s.implement.docHash !== now)) s.implement.status = 'stale';
   if (s.verify.status === 'done' && (s.implement.status !== 'done' || (s.verify.state && s.verify.state !== codeState()))) s.verify.status = 'stale';
-  return { stages: s, specHash: now };
+  return { stages: s, docHash: now };
 }
 
 function blockers(c, stage) {
   const { stages: s } = effective(c);
   const out = [];
-  const specOk = s.spec.status === 'approved';
-  const mockupOk = s.mockup.status === 'approved' || s.mockup.status === 'skipped';
-  if (stage === 'mockup') {
-    if (!c.ui) out.push('change has ui: false, the mockup is skipped');
-    if (!specOk) out.push(`spec is ${s.spec.status}: approve it first (approve spec)`);
+  if (c.track === 'feature') {
+    const specOk = s.spec.status === 'approved';
+    const mockupOk = s.mockup.status === 'approved' || s.mockup.status === 'skipped';
+    if (stage === 'mockup') {
+      if (!c.ui) out.push('change has ui: false, the mockup is skipped');
+      if (!specOk) out.push(`spec is ${s.spec.status}: approve it first (approve spec)`);
+    }
+    if (stage === 'implement') {
+      if (!specOk) out.push(`spec is ${s.spec.status}: approve it first (approve spec)`);
+      if (!mockupOk) out.push(`mockup is ${s.mockup.status}: approve it (approve mockup) or skip it with a reason`);
+      if (c.ui && s.mockup.status === 'approved' && openFeedback(c.id) !== 0) out.push('the mockup has open comments again: resolve them or revise the spec');
+    }
   }
-  if (stage === 'spec' && s.discover.status === 'stale') out.push('the source requirements changed: rerun om-sdd-discover first');
-  if (stage === 'implement') {
-    if (!specOk) out.push(`spec is ${s.spec.status}: approve it first (approve spec)`);
-    if (!mockupOk) out.push(`mockup is ${s.mockup.status}: approve it (approve mockup) or skip it with a reason`);
-  }
-  if (stage === 'implement' && c.ui && s.mockup.status === 'approved' && openFeedback(c.id) !== 0) out.push('the mockup has open comments again: resolve them or revise the spec');
+  if (c.track === 'bug' && stage === 'implement' && s.diagnose.status !== 'done') out.push('diagnose is not done: reproduce the bug and find its cause first');
   if (stage === 'verify' || stage === 'ship') {
     out.push(...blockers(c, 'implement'));
     // A verifier may correct its report and record it again, as long as the code it verified has not moved.
     const sameCode = stage === 'verify' && c.stages.verify.state && c.stages.verify.state === codeState();
-    if (s.implement.status === 'stale') out.push('the code was implemented against an older spec: rerun om-sdd-implement');
+    if (s.implement.status === 'stale') out.push(`the code was implemented against an older ${docName(c)}: implement again`);
     else if (s.implement.status !== 'done' && !sameCode) out.push(`implement is ${s.implement.status}`);
   }
   if (stage === 'ship') {
@@ -239,6 +257,8 @@ function blockers(c, stage) {
 }
 
 function checkTrace(c) {
+  if (c.track === 'quick') return checkQuick(c);
+  if (c.track === 'bug') return checkBug(c);
   const problems = [];
   const spec = read(changePath(c.id, 'spec.md'));
   if (spec === null) return ['spec.md is missing'];
@@ -268,6 +288,44 @@ function checkTrace(c) {
     else if (open) problems.push(`mockup has ${open} open comment(s)`);
   }
   return problems;
+}
+
+// A quick change is described in a few lines: what, why and at most three criteria.
+function checkQuick(c) {
+  const doc = docText(c);
+  if (doc === null) return ['change.md is missing'];
+  const problems = [];
+  const n = criteria(doc).size;
+  if (!n) problems.push('change.md defines no acceptance criteria (headings like "##### AC-1: ...")');
+  if (n > QUICK_MAX_CRITERIA) problems.push(`change.md has ${n} criteria; a quick change has at most ${QUICK_MAX_CRITERIA}: run escalate feature`);
+  const q = openQuestions(doc);
+  if (q) problems.push(`change.md has ${q} open question(s)`);
+  return problems;
+}
+
+const filled = (md, title) => { const body = section(md, title); return body !== null && body.trim().length > 0; };
+
+// A bug report is ready for a fix when the bug is reproduced, its cause found and its reach searched.
+function checkBug(c) {
+  const doc = docText(c);
+  if (doc === null) return ['bug.md is missing'];
+  const problems = [];
+  if (!criteria(doc).size) problems.push('bug.md defines no acceptance criteria: state the correct behavior as "##### AC-1: ..."');
+  for (const [name, re] of [['Reproduction', /reproduction/i], ['Root cause', /root cause/i], ['Blast radius', /blast radius/i]]) {
+    if (!filled(doc, re)) problems.push(`bug.md has no "## ${name}" section, or it is empty`);
+  }
+  const q = openQuestions(doc);
+  if (q) problems.push(`bug.md has ${q} open question(s)`);
+  return problems;
+}
+
+// Every follow-up a fix leaves behind is filed, so the next bug of the same kind is not lost in a file.
+function followUpProblems(c) {
+  const body = section(docText(c) || '', /follow-?ups?/i);
+  if (body === null) return [];
+  return body.split('\n').filter((l) => /^\s*([-*]|\d+\.)\s+\S/.test(l))
+    .filter((l) => !/https?:\/\/\S+|#\d+|^\s*[-*]?\s*none\b/i.test(l))
+    .map((l) => `follow-up without an issue link: ${l.trim().replace(/^([-*]|\d+\.)\s*/, '')}`);
 }
 
 // ---------- plan progress ----------
@@ -393,6 +451,36 @@ function mockupLeftovers() {
   return out ? out.trim().split('\n').map((l) => l.split(':').slice(0, 2).join(':')) : [];
 }
 
+const EXPORT = /^export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|const|class|type|interface|enum|let|var)\s+([A-Za-z0-9_$]+)/;
+function removedExports(d) {
+  const gone = d.removed.filter((r) => !IS.test(r.file) && EXPORT.test(r.text))
+    .filter((r) => !d.added.some((a) => a.file === r.file && (a.text.match(EXPORT) || [])[1] === r.text.match(EXPORT)[1]));
+  return [...new Set(gone.map((r) => `${r.file}: ${r.text.match(EXPORT)[1]}`))];
+}
+
+const RISKY_LINE = /\b(auth[a-z]*|permissions?|require(d)?Features?|requireRoles?|acl|rbac|tenant(_?id)?|organization_?id|scoped|isAdmin|password|payment|refund)\b/i;
+
+// The agent proposes the quick track; the diff decides whether it may keep it.
+function quickProblems() {
+  const d = diffAgainstBase();
+  const files = d.files.map((f) => f.file).filter((f) => !IS.doc(f));
+  const out = [];
+  const list = (xs) => xs.slice(0, 6).join(', ');
+  // A permission check added to an ordinary service file is as risky as a change to the ACL module.
+  const lines = [...d.added, ...d.removed].filter((l) => IS.code(l.file) && !IS.test(l.file) && RISKY_LINE.test(l.text));
+  const risk = [...new Set([...files.filter((f) => IS.risk(f) && !IS.test(f)), ...lines.map((l) => l.file)])];
+  if (risk.length) out.push(`touches a risk area (auth, permissions, tenancy, money, migrations): ${list(risk)}`);
+  const schema = files.filter((f) => (IS.schema(f) || IS.migration(f)) && !IS.test(f));
+  if (schema.length) out.push(`changes an entity, schema or migration: ${list(schema)}`);
+  const deps = files.filter(IS.deps);
+  if (deps.length) out.push(`changes dependencies: ${list(deps)}`);
+  const gone = removedExports(d);
+  if (gone.length) out.push(`removes or renames a public export: ${list(gone)}`);
+  const source = files.filter((f) => IS.code(f) && !IS.test(f));
+  if (source.length > QUICK_MAX_SOURCE_FILES) out.push(`changes ${source.length} source files; a quick change touches at most ${QUICK_MAX_SOURCE_FILES}`);
+  return out;
+}
+
 function diffSignals() {
   const d = diffAgainstBase();
   const files = d.files.map((f) => f.file);
@@ -411,10 +499,8 @@ function diffSignals() {
   const destructive = grep(/\b(drop\s+(table|column|constraint|index)|rename\s+(column|table|to)\b|truncate\s+table|alter\s+column\b.*\btype\b)|\b(dropTable|dropColumn|renameColumn|renameTable)\b/i, IS.migration);
   if (destructive.length) add('blocker', 'Destructive statement in a migration: needs a migration path', at(destructive));
 
-  const EXPORT = /^export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|const|class|type|interface|enum|let|var)\s+([A-Za-z0-9_$]+)/;
-  const gone = d.removed.filter((r) => !IS.test(r.file) && EXPORT.test(r.text))
-    .filter((r) => !d.added.some((a) => a.file === r.file && (a.text.match(EXPORT) || [])[1] === r.text.match(EXPORT)[1]));
-  if (gone.length) add('blocker', 'Public export removed or renamed: needs a deprecation bridge', [...new Set(gone.map((r) => `${r.file}: ${r.text.match(EXPORT)[1]}`))].slice(0, 12));
+  const gone = removedExports(d);
+  if (gone.length) add('blocker', 'Public export removed or renamed: needs a deprecation bridge', gone.slice(0, 12));
   const deleted = d.files.filter((f) => f.status === 'D' && IS.code(f.file) && !IS.test(f.file)).map((f) => f.file);
   if (deleted.length) add('major', 'Source file deleted: check for consumers and public entry points', deleted.slice(0, 12));
 
@@ -447,7 +533,7 @@ function diffSignals() {
 }
 
 function evidence(c) {
-  const spec = read(changePath(c.id, 'spec.md')) || '';
+  const spec = docText(c) || '';
   const d = diffAgainstBase();
   const tests = new Map();
   for (const f of d.files.filter((x) => x.status !== 'D' && IS.test(x.file))) {
@@ -463,7 +549,7 @@ function evidence(c) {
     const t = tests.get(id) || [];
     return { id, kind: meta.ui ? 'ui' : 'behavior', tests: t, screenshots: pics, ok: meta.ui ? pics.length > 0 : t.length > 0 };
   });
-  const sec = security(c.id);
+  const sec = c.track === 'feature' ? security(c.id) : null;
   for (const id of sec ? [...sec.sec].sort() : []) {
     const t = tests.get(id) || [];
     rows.push({ id, kind: 'security', tests: t, screenshots: [], ok: t.length > 0 });
@@ -476,15 +562,16 @@ function gateGreen(c) {
 }
 
 function shipProblems(c) {
-  const spec = read(changePath(c.id, 'spec.md')) || '';
+  const spec = docText(c) || '';
   const out = [];
+  if (c.track === 'bug') out.push(...followUpProblems(c));
   for (const m of spec.matchAll(/^#{2,6}\s+Capability:\s*([a-z0-9-]+)/gim)) {
     const file = path.join(specsDir(), 'capabilities', `${m[1]}.md`);
     const body = read(file);
     if (body === null) out.push(`${file} is missing`);
     else if (!body.includes(c.id)) out.push(`${file} does not cite ${c.id} as a source`);
   }
-  const sec = security(c.id);
+  const sec = c.track === 'feature' ? security(c.id) : null;
   if (sec && sec.threats.length) {
     const file = path.join(specsDir(), 'security', 'threat-model.md');
     const body = read(file);
@@ -522,58 +609,66 @@ if (cmd === 'init') {
   console.log(`Ready. Conventions: .ai/sdd/CONVENTIONS.md · Specs: ${specsDir()}`);
 } else if (cmd === 'new') {
   const slug = pos[1];
-  if (!slug || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) fail('Usage: new <kebab-case-slug> [--title "..."] [--no-ui] [--brief <path>] [--source <path>]');
+  const usage = 'Usage: new <kebab-case-slug> --track quick|feature|bug [--title "..."] [--no-ui] [--source <path>]';
+  if (!slug || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) fail(usage);
+  const track = flags.track;
+  if (!TRACKS[track]) fail(`${usage}\n  quick: a small change with no risk area, at most ${QUICK_MAX_CRITERIA} criteria\n  feature: anything else that adds or changes behavior\n  bug: existing behavior differs from what was intended`);
+  if (flags.source && track !== 'feature') fail('--source belongs to a feature: a requirements document needs a spec.');
   const id = `${new Date().toISOString().slice(0, 10)}-${slug}`;
   if (fs.existsSync(changePath(id))) fail(`${changePath(id)} already exists`);
-  if (flags.brief && flags.brief !== true && !fs.existsSync(flags.brief)) fail(`No brief at ${flags.brief}`);
+  let source = null;
+  if (flags.source && flags.source !== true) {
+    const src = read(flags.source);
+    if (src === null) fail(`No requirements file at ${flags.source}. Put a copy or an export inside the repository first.`);
+    source = { path: flags.source, hash: sha(src) };
+  }
   // Start the change on its own branch when the command is run on the base branch.
   const base = baseRef(true);
   let branch = currentBranch();
   if (base && branch && branch === base.replace(/^origin\//, '')) {
-    branch = flags.branch && flags.branch !== true ? flags.branch : `feat/${slug}`;
+    branch = flags.branch && flags.branch !== true ? flags.branch : `${TRACKS[track].branch}/${slug}`;
     if (git(['switch', '-c', branch]) === null) fail(`Could not create branch ${branch}. Create the change's branch yourself and run the command on it.`);
     console.log(`Branch: ${branch}`);
   }
   fs.mkdirSync(changePath(id), { recursive: true });
   const c = {
     id, title: flags.title && flags.title !== true ? flags.title : slug.replace(/-/g, ' '),
-    ui: !flags['no-ui'],
-    brief: flags.brief && flags.brief !== true ? flags.brief : 'brief.md',
+    track, ui: !flags['no-ui'],
     ...(branch && branch !== 'HEAD' ? { branch } : {}),
-    stages: Object.fromEntries(STAGES.map((s) => [s, { status: 'pending' }])),
+    ...(source ? { source } : {}),
+    stages: Object.fromEntries(TRACKS[track].stages.map((s) => [s, { status: 'pending' }])),
   };
-  if (!c.ui) c.stages.mockup = { status: 'skipped', reason: 'no user interface' };
-  if (c.brief !== 'brief.md') c.stages.discover = { status: 'done' };
-  if (flags.source && flags.source !== true) {
-    const src = read(flags.source);
-    if (src === null) { fs.rmSync(changePath(id), { recursive: true }); fail(`No requirements file at ${flags.source}. Put a copy or an export inside the repository first.`); }
-    c.source = { path: flags.source, hash: sha(src) };
-  }
+  if (track === 'feature' && !c.ui) c.stages.mockup = { status: 'skipped', reason: 'no user interface' };
   saveChange(c);
-  console.log(`Change: ${changePath(id)}`);
+  console.log(`Change: ${changePath(id)} (${track})`);
 } else if (cmd === 'status') {
   const c = loadChange(resolveChange(pos[1]));
   const { stages: s } = effective(c);
-  const next = s.ship.status === 'done' ? undefined : STAGES.find((stage) => !['done', 'approved', 'skipped'].includes(s[stage].status));
+  const stages = stagesOf(c);
+  const next = s.ship.status === 'done' ? undefined : stages.find((stage) => !['done', 'approved', 'skipped'].includes(s[stage].status));
   const waiting = next ? blockers(c, next) : [];
   if (flags.json) {
-    console.log(JSON.stringify({ id: c.id, ui: c.ui, stages: s, next: next || null, blockers: waiting }, null, 2));
+    console.log(JSON.stringify({ id: c.id, track: c.track, ui: c.ui, stages: s, next: next || null, skill: next ? TRACKS[c.track].skill[next] : null, blockers: waiting }, null, 2));
   } else {
-    console.log(`${c.id} · ${c.title}${c.ui ? '' : ' · no UI'}`);
-    STAGES.forEach((stage, i) => {
-      const extra = s[stage].verdict ? ` (${s[stage].verdict})` : s[stage].reason ? ` (${s[stage].reason})` : s[stage].unconfirmed ? ' (scope not confirmed by the owner yet)' : s[stage].via === 'non-interactive' ? ` (non-interactive approval${s[stage].by ? ', by ' + s[stage].by : ''})` : '';
+    console.log(`${c.id} · ${c.title} · ${c.track}${c.escalatedFrom ? ` (escalated from ${c.escalatedFrom})` : ''}${c.ui ? '' : ' · no UI'}`);
+    stages.forEach((stage, i) => {
+      const extra = s[stage].verdict ? ` (${s[stage].verdict})` : s[stage].reason ? ` (${s[stage].reason})` : s[stage].via === 'non-interactive' ? ` (non-interactive approval${s[stage].by ? ', by ' + s[stage].by : ''})` : '';
       console.log(`  ${i + 1}. ${stage.padEnd(10)} ${s[stage].status}${extra}`);
     });
-    const steps = planSteps(read(changePath(c.id, 'spec.md')));
-    if (steps.length && s.implement.status !== 'pending') console.log(`Plan: ${steps.filter((x) => progressOf(c)[x.id]).length}/${steps.length} steps · gate ${gateGreen(c) ? 'green' : 'not green for the current code'}`);
+    if (c.track === 'feature') {
+      const steps = planSteps(read(changePath(c.id, 'spec.md')));
+      if (steps.length && s.implement.status !== 'pending') console.log(`Plan: ${steps.filter((x) => progressOf(c)[x.id]).length}/${steps.length} steps · gate ${gateGreen(c) ? 'green' : 'not green for the current code'}`);
+    }
+    if (c.track === 'bug' && c.repro) console.log(`Reproduction: ${c.repro.unreproducible ? `not reproduced (${c.repro.unreproducible})` : c.repro.green && c.repro.green.state === codeState() ? 'red before the fix, green now' : 'red, not green for the current code'}`);
     if (!next) console.log('Next: none, the change is shipped: a human merges the pull request');
     else if (waiting.length) console.log(`Next: ${next} is blocked\n${waiting.map((b) => '  - ' + b).join('\n')}`);
-    else console.log(`Next: ${SKILL[next]}${s[next].status === 'in_review' ? ` (waiting for a human: approve ${next})` : ''}`);
+    else console.log(`Next: ${TRACKS[c.track].skill[next]}${s[next].status === 'in_review' ? ` (waiting for a human: approve ${next})` : ''}`);
   }
 } else if (cmd === 'gate') {
+  const c = loadChange(resolveChange(pos[2]));
   const stage = pos[1];
-  if (!STAGES.includes(stage)) fail(`Usage: gate <${STAGES.join('|')}> [change]`);
-  const b = blockers(loadChange(resolveChange(pos[2])), stage);
+  if (!stagesOf(c).includes(stage)) fail(`Usage: gate <${stagesOf(c).join('|')}> [change]   (${c.track} track)`);
+  const b = blockers(c, stage);
   if (b.length) fail(`Gate closed for ${stage}:\n${b.map((x) => '  - ' + x).join('\n')}`);
   console.log(`Gate open for ${stage}`);
 } else if (cmd === 'check') {
@@ -585,6 +680,7 @@ if (cmd === 'init') {
   const stage = pos[1];
   if (!['spec', 'mockup'].includes(stage)) fail('Usage: approve <spec|mockup> [change] [--by <name>]');
   const c = loadChange(resolveChange(pos[2]));
+  if (c.track !== 'feature') fail(`A ${c.track} change has no approval stage: a human reviews and merges its pull request.`);
   requireBranch(c);
   const spec = read(changePath(c.id, 'spec.md'));
   if (spec === null) fail('spec.md is missing');
@@ -592,16 +688,15 @@ if (cmd === 'init') {
   if (stage === 'spec') {
     const trace = checkTrace(c).filter((x) => !/mockup/i.test(x));
     if (trace.length) fail(`Cannot approve:\n${trace.map((x) => '  - ' + x).join('\n')}`);
-    const q = openQuestions(spec);
-    if (q) fail(`Cannot approve: ${q} open question(s) in spec.md`);
-    if (!criteria(spec).size) fail('Cannot approve: spec.md defines no acceptance criteria');
-    const b = blockers(c, 'spec');
-    if (b.length) fail(`Cannot approve:\n${b.map((x) => '  - ' + x).join('\n')}`);
+    let sourceHash;
+    if (c.source) {
+      const src = read(c.source.path);
+      if (src === null) fail(`Cannot approve: the requirements document ${c.source.path} is missing`);
+      sourceHash = sha(src);
+    }
     const accepted = security(c.id).threats.filter((t) => t.decision === 'accept').map((t) => t.id);
-    c.stages.spec = { status: 'approved', hash: sha(spec), review: c.stages.spec.review || null, accepted, by: flags.by || null, via, at: new Date().toISOString() };
-    if (c.source) c.stages.spec.sourceHash = c.source.hash;
+    c.stages.spec = { status: 'approved', hash: sha(spec), review: c.stages.spec.review || null, accepted, by: flags.by || null, via, at: new Date().toISOString(), ...(sourceHash ? { sourceHash } : {}) };
     if (accepted.length) console.log(`This approval also accepts the risks in ${accepted.join(', ')}.`);
-    if (c.stages.discover.unconfirmed) { delete c.stages.discover.unconfirmed; console.log('This approval also confirms the scope in the brief.'); }
   } else {
     const b = blockers(c, 'mockup');
     if (b.length) fail(`Cannot approve:\n${b.map((x) => '  - ' + x).join('\n')}`);
@@ -614,15 +709,31 @@ if (cmd === 'init') {
   console.log(`Approved ${stage} for ${c.id}`);
 } else if (cmd === 'done') {
   const stage = pos[1];
-  if (!STAGES.includes(stage)) fail(`Usage: done <stage> [change] [--verdict <v>] [--pr <n>]`);
   const c = loadChange(resolveChange(pos[2]));
+  if (!stagesOf(c).includes(stage)) fail(`Usage: done <${stagesOf(c).join('|')}> [change] [--verdict <v>] [--pr <n>]   (${c.track} track)`);
   requireBranch(c);
   const b = blockers(c, stage);
   if (b.length) fail(`Gate closed for ${stage}:\n${b.map((x) => '  - ' + x).join('\n')}`);
   const need = [];
+  if (stage === 'diagnose') {
+    need.push(...checkTrace(c));
+    if (flags.unreproducible) {
+      if (!flags.reason || flags.reason === true) need.push('--unreproducible needs --reason "what was tried"');
+    } else if (!(c.repro && c.repro.red)) need.push('no failing reproduction recorded: repro --command "<test command>", or --unreproducible --reason "..."');
+  }
   if (stage === 'implement') {
-    const open = planSteps(read(changePath(c.id, 'spec.md'))).filter((s) => !progressOf(c)[s.id]);
-    if (open.length) need.push(`plan steps still open: ${open.map((s) => s.id).join(', ')}`);
+    if (c.track === 'feature') {
+      const open = planSteps(read(changePath(c.id, 'spec.md'))).filter((s) => !progressOf(c)[s.id]);
+      if (open.length) need.push(`plan steps still open: ${open.map((s) => s.id).join(', ')}`);
+    } else need.push(...checkTrace(c));
+    if (c.track === 'quick') {
+      const big = quickProblems();
+      if (big.length) need.push(`this is not a quick change: it ${big.join('; it ')}. Run escalate feature: the code stays, and a spec with a threat model and a review comes first`);
+    }
+    if (c.track === 'bug') {
+      need.push(...followUpProblems(c));
+      if (c.repro && !c.repro.unreproducible && !(c.repro.green && c.repro.green.state === codeState())) need.push('the reproduction has not passed on the current code: run repro again');
+    }
   }
   if (stage === 'implement' || (stage === 'verify' && flags.verdict === 'pass')) {
     if (!gateGreen(c)) need.push('no green validation run for the current code: run-gate');
@@ -640,22 +751,15 @@ if (cmd === 'init') {
     review = verdictIn(c.id, 'review.md', 'no-go|conditional|go');
     if (!review) need.push('review.md is missing or states no verdict: run the independent review');
     else if (review === 'no-go') need.push('review.md says no-go: fix the spec, or take the open findings to the owner');
+    if (c.source && read(c.source.path) === null) need.push(`the requirements document ${c.source.path} is missing`);
   }
   if (need.length) fail(`Cannot record ${stage}:\n${need.map((x) => '  - ' + x).join('\n')}`);
   if (stage === 'spec' || stage === 'mockup') {
     c.stages[stage] = { status: 'in_review', ...(review ? { review } : {}) };
   } else {
     const entry = { status: 'done', at: new Date().toISOString() };
-    if (stage === 'implement') entry.specHash = sha(read(changePath(c.id, 'spec.md')));
-    if (stage === 'discover') {
-      if (c.brief === 'brief.md' && read(changePath(c.id, 'brief.md')) === null) fail('brief.md is missing');
-      if (flags.unconfirmed) entry.unconfirmed = true;
-    }
-    if (stage === 'discover' && c.source) {
-      const src = read(c.source.path);
-      if (src === null) fail(`The source requirements file ${c.source.path} is missing`);
-      c.source.hash = sha(src);
-    }
+    if (stage === 'implement') entry.docHash = sha(docText(c));
+    if (stage === 'diagnose' && flags.unreproducible) c.repro = { unreproducible: String(flags.reason) };
     if (stage === 'verify') {
       if (!['pass', 'fail'].includes(flags.verdict)) fail('verify needs --verdict pass|fail');
       entry.verdict = flags.verdict;
@@ -673,14 +777,55 @@ if (cmd === 'init') {
 } else if (cmd === 'skip') {
   if (pos[1] !== 'mockup' || !flags.reason || flags.reason === true) fail('Usage: skip mockup [change] --reason "..."');
   const c = loadChange(resolveChange(pos[2]));
+  if (c.track !== 'feature') fail(`A ${c.track} change has no mockup stage.`);
   requireBranch(c);
   c.ui = false;
   c.stages.mockup = { status: 'skipped', reason: flags.reason };
   saveChange(c);
   console.log(`Mockup skipped for ${c.id}`);
+} else if (cmd === 'repro') {
+  // Red before the fix, green after: the bug is shown to exist, and then shown to be gone.
+  const c = loadChange(resolveChange(pos[1]));
+  if (c.track !== 'bug') fail(`repro belongs to the bug track; ${c.id} is a ${c.track} change.`);
+  requireBranch(c);
+  const given = flags.command && flags.command !== true ? String(flags.command) : null;
+  const command = given || (c.repro && c.repro.command);
+  if (!command) fail('Usage: repro [change] --command "<command that runs the failing test>"');
+  const first = !(c.repro && c.repro.red) || (given && given !== c.repro.command);
+  if (first && c.stages.implement.status !== 'pending') fail('The fix is already under way: a reproduction recorded now would not show the bug on unfixed code.');
+  console.log(`RUN   ${command}`);
+  const r = spawnSync(command, { shell: true, stdio: 'inherit' });
+  const code = r.status === null ? 1 : r.status;
+  const state = codeState();
+  if (first) {
+    if (code === 0) fail('The reproduction passes on this code, so it does not show the bug. Make it fail for the reason in bug.md.');
+    c.repro = { command, red: { state, code, at: new Date().toISOString() } };
+    saveChange(c);
+    console.log('Reproduced: the failure is recorded. Fix it, then run repro again.');
+  } else {
+    c.repro.green = code === 0 ? { state, at: new Date().toISOString() } : null;
+    saveChange(c);
+    if (code !== 0) fail('Still failing: the bug is not fixed on the current code.');
+    console.log('The reproduction passes on the current code.');
+  }
+} else if (cmd === 'escalate') {
+  if (pos[1] !== 'feature') fail('Usage: escalate feature [change]');
+  const c = loadChange(resolveChange(pos[2]));
+  if (c.track === 'feature') fail(`${c.id} is already a feature.`);
+  if (c.stages.ship.status === 'done') fail(`${c.id} is shipped. Start a new change.`);
+  requireBranch(c);
+  // The code on the branch stays; the change document becomes the spec's input and nothing counts as done.
+  c.escalatedFrom = c.track;
+  c.track = 'feature';
+  c.stages = Object.fromEntries(TRACKS.feature.stages.map((s) => [s, { status: 'pending' }]));
+  if (!c.ui) c.stages.mockup = { status: 'skipped', reason: 'no user interface' };
+  delete c.progress; delete c.planHash;
+  saveChange(c);
+  console.log(`${c.id} is now a feature. The code on ${c.branch || 'this branch'} stays; ${TRACKS[c.escalatedFrom].doc} is the spec's input. Next: om-sdd-spec`);
 } else if (cmd === 'plan' || cmd === 'step') {
   const sub = cmd === 'step' ? pos[1] : 'list';
   const c = loadChange(resolveChange(cmd === 'step' ? (sub === 'done' ? pos[3] : pos[2]) : pos[1]));
+  if (c.track !== 'feature') fail(`A ${c.track} change has no plan: it is implemented in one go.`);
   const steps = planSteps(read(changePath(c.id, 'spec.md')));
   if (!steps.length) fail('spec.md has no numbered steps under ## Plan');
   const stalePlan = Boolean(c.planHash && c.planHash !== planHash(c) && Object.keys(c.progress || {}).length);
@@ -765,6 +910,6 @@ if (cmd === 'init') {
   const missing = rows.filter((r) => !r.ok);
   if (missing.length) fail(`Missing evidence: ${missing.map((r) => r.id).join(', ')}. Behavior and security criteria need a test in this branch that names the id; ui criteria need screenshots/<AC-n>-*.png.`);
 } else {
-  console.log('Commands: init · new · status · gate · check · approve · done · skip · plan · step · run-gate · diff-signals · evidence');
+  console.log('Commands: init · new · status · gate · check · approve · done · skip · repro · escalate · plan · step · run-gate · diff-signals · evidence');
   process.exit(cmd ? 1 : 0);
 }

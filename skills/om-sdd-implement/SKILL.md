@@ -1,6 +1,6 @@
 ---
 name: om-sdd-implement
-description: Stage 4 of SDD. Implements an approved, reviewed spec step by step on its own branch and pull request - resumable, with a test per acceptance criterion, the approved mockup as the UI reference, and a recorded green validation run. Use for "implement the spec", "build it", "continue the implementation".
+description: The implement stage of a feature in SDD. Implements an approved, reviewed spec step by step on its own branch and pull request - resumable, with a test per acceptance criterion, the approved mockup as the UI reference, and a recorded green validation run. Use for "implement the spec", "build it", "continue the implementation".
 ---
 
 # Implement
@@ -11,7 +11,7 @@ Read `.ai/sdd/CONVENTIONS.md` first. Run `node .ai/sdd/sdd.mjs gate implement`; 
 
 ## Steps
 
-1. **Start or resume.** Work on the change's own branch, the one that already holds its brief and spec (`status` names it); never create a second branch. `node .ai/sdd/sdd.mjs plan` shows what is done. If a pull request for this branch exists, continue it; never open a second one. When the main checkout is in use, add a worktree of the same branch and remove the worktree you created when you finish.
+1. **Start or resume.** Work on the change's own branch, the one that already holds its spec (`status` names it); never create a second branch. `node .ai/sdd/sdd.mjs plan` shows what is done. If a pull request for this branch exists, continue it; never open a second one. When the main checkout is in use, add a worktree of the same branch and remove the worktree you created when you finish.
 2. **Make the work visible early.** After the first commit, push and open a **draft** pull request whose body links `spec.md`, `review.md` and the mockup. An interrupted run leaves a draft someone can watch and resume, never a branch nobody knows about.
 3. **Carry conditions over.** When `review.md` says `conditional`, do its listed items before the first step. Its notes for implementation (performance and hardening) are applied where the step they concern is built.
 4. **Work one step at a time.** `node .ai/sdd/sdd.mjs step next` names it. Do not pull work forward from a later phase.
