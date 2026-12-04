@@ -1,6 +1,6 @@
 ---
 name: om-sdd-mockup
-description: Stage 3 of SDD. Builds a high-fidelity, clickable mockup of an approved spec - by default a static prototype from the Open Mercato backend kit (real tokens, AppShell, DataTable, CrudForm and Kanban anatomy) in the change folder, or a dev-only route in the app for surfaces the kit does not cover - lets reviewers comment on any element in the browser, and feeds those comments back to the agent. Use for "mock this up", "build the mockup", "prototype this flow", "apply the mockup feedback".
+description: The mockup stage of a feature in SDD. Builds a high-fidelity, clickable mockup of an approved spec - by default a static prototype from the Open Mercato backend kit (real tokens, AppShell, DataTable, CrudForm and Kanban anatomy) in the change folder, or a dev-only route in the app for surfaces the kit does not cover - lets reviewers comment on any element in the browser, and feeds those comments back to the agent. Use for "mock this up", "build the mockup", "prototype this flow", "apply the mockup feedback".
 ---
 
 # Mockup

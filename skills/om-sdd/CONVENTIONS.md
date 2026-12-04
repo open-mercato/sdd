@@ -1,17 +1,37 @@
 # SDD conventions
 
-One change moves through six stages. Each stage reads the previous artifacts and leaves one of its own.
+Every change takes one of three tracks, chosen by `om-sdd` when it starts. Each stage reads the previous artifacts and leaves one of its own.
 
-| # | Stage | Skill | Artifact | Gate |
-|---|-------|-------|----------|------|
-| 1 | discover | `om-sdd-discover` | `brief.md` | owner confirms scope |
-| 2 | spec | `om-sdd-spec` | `spec.md` (spec + security + performance + plan), `review.md` | check passes, review not `no-go`, no open questions, human approves |
-| 3 | mockup | `om-sdd-mockup` | `mockup/` | no open comments, human approves |
-| 4 | implement | `om-sdd-implement` | pull request | all steps done, recorded green gate |
-| 5 | verify | `om-sdd-verify` | `verify.md` | every criterion has evidence |
-| 6 | ship | `om-sdd-ship` | `capabilities/*.md`, threat model, pull request ready for review | a human merges |
+**quick**: a small change with no risk area (see `om-sdd` for the exact rule).
 
-Threat modeling and the readiness review are part of the spec stage, before its approval. A control or a limit found there is in the spec before the mockup is drawn and before anyone approves, so it never sends an approved spec back around the loop.
+| Stage | Skill | Artifact | Gate |
+|-------|-------|----------|------|
+| implement | `om-sdd-quick` | `change.md` (1-3 criteria), pull request | recorded green gate; the diff touches no risk area, schema, dependency or public export and at most 8 source files |
+| verify | `om-sdd-verify` | `verify.md` | every criterion has evidence |
+| ship | `om-sdd-ship` | pull request ready for review | a human merges |
+
+**bug**: existing behavior differs from what was intended.
+
+| Stage | Skill | Artifact | Gate |
+|-------|-------|----------|------|
+| diagnose | `om-sdd-fix` | `bug.md` (reproduction, root cause, blast radius, criteria), failing test | failure recorded with `repro`, or not reproducible with a reason |
+| implement | `om-sdd-fix` | pull request | reproduction green for the current code, recorded green gate, every follow-up has an issue |
+| verify | `om-sdd-verify` | `verify.md` | every criterion has evidence |
+| ship | `om-sdd-ship` | pull request ready for review | a human merges |
+
+**feature**: everything else.
+
+| Stage | Skill | Artifact | Gate |
+|-------|-------|----------|------|
+| spec | `om-sdd-spec` | `spec.md` (scope + spec + security + performance + plan), `review.md` | check passes, review not `no-go`, no open questions, human approves |
+| mockup | `om-sdd-mockup` | `mockup/` | no open comments, human approves |
+| implement | `om-sdd-implement` | pull request | all steps done, recorded green gate |
+| verify | `om-sdd-verify` | `verify.md` | every criterion has evidence |
+| ship | `om-sdd-ship` | `capabilities/*.md`, threat model, pull request ready for review | a human merges |
+
+`escalate feature` moves a quick change or a bug to the feature track when it turns out bigger. The code stays on the branch, nothing counts as done, and the old document is the spec's input. A change never moves down.
+
+Threat modeling and the readiness review are part of a feature's spec stage, before its approval. A control or a limit found there is in the spec before the mockup is drawn and before anyone approves, so it never sends an approved spec back around the loop.
 
 ## Change folder
 
@@ -21,8 +41,9 @@ Threat modeling and the readiness review are part of the spec stage, before its 
 ├── security/threat-model.md         current threats, controls and accepted risks
 └── <YYYY-MM-DD>-<slug>/             one change
     ├── change.json                  state, written only by sdd.mjs
-    ├── brief.md                     one initiative (may be shared by several changes)
-    ├── spec.md                      includes ## Security: threats (T-n), decisions, security criteria (SEC-n)
+    ├── change.md                    quick: what, why, 1-3 criteria
+    ├── bug.md                       bug: reproduction, root cause, blast radius, criteria, follow-ups
+    ├── spec.md                      feature: includes ## Security: threats (T-n), decisions, security criteria (SEC-n)
     ├── review.md                    the independent review of the spec, with its verdict
     ├── mockup/                      prototype (index.html, kit CSS, tokens.css) or a README pointing at the in-app route;
     │                                README.md, feedback.json, feedback.md, screenshots/ (the lasting reference)
@@ -32,28 +53,29 @@ Threat modeling and the readiness review are part of the spec stage, before its 
 
 ## One branch per change
 
-A change lives on one branch from its first artifact to its merge. `new` creates `feat/<slug>` when it is run on the base branch and records the branch in `change.json`.
+A change lives on one branch from its first artifact to its merge. `new` creates `fix/<slug>` for a bug and `feat/<slug>` otherwise when it is run on the base branch and records the branch in `change.json`.
 
 - Every stage commits its artifact together with `change.json` on that branch. An approval is also a commit: the human runs `approve`, then commits the state file.
 - Every stage works in a checkout of that branch. The script refuses to record state from any other branch. Use a worktree of the change's branch when the main checkout is busy.
-- The pull request is that branch. Its early commits are the brief and the spec; code follows.
+- The pull request is that branch. Its early commits are the change document; code follows.
 
 ## State
 
 `node .ai/sdd/sdd.mjs` owns `change.json`. Never edit that file by hand.
 
-- `status` shows the six stages and what blocks the next one.
+- `status` shows the track, its stages and what blocks the next one.
 - `gate <stage>` must exit 0 before a stage starts. A closed gate is a stop, not a suggestion.
 - `done <stage>` records a finished stage. `approve spec|mockup` is typed by a person in a terminal, who confirms by typing the change id. Outside a terminal it is refused; an approval forced through automation is recorded and shown as non-interactive.
 - `review.md` and `verify.md` state their verdict as `Verdict: <value>`. `done spec` refuses a missing review or a `no-go`; `done verify` refuses a verdict that differs from the file.
-- `done spec` runs `check`: every criterion and every `SEC-n` is covered by a plan step, and every threat has a decision.
+- `done spec` runs `check`: every criterion and every `SEC-n` is covered by a plan step, and every threat has a decision. For a quick change or a bug, `check` reads `change.md` or `bug.md`.
+- `repro --command "<cmd>"` records a bug's reproduction: it must fail on the unfixed code. Run without arguments after the fix, it must pass, and `done implement` requires that for the current code.
 - `verify.md` is pinned when verify is recorded. Editing it afterwards makes verify `stale`. Code changed after verification, or a spec changed after implementation, closes the later gates.
-- `plan`, `step next`, `step done <id>` track the plan's steps with their commits, so an interrupted implementation resumes where it stopped.
+- `plan`, `step next`, `step done <id>` (features only) track the plan's steps with their commits, so an interrupted implementation resumes where it stopped.
 - `run-gate` runs the validation commands and records the result for the current code. Nobody claims green without it. It streams output and saves after each command; if it is cut off, run it again and it continues from the first command that has not passed for the current code.
 - The commands are the ones on the base branch. A branch that changes `validation.commands` is refused: changing the gate is a human decision made on the base branch.
 - `diff-signals` lists what the diff objectively contains. `evidence` lists, per criterion, the tests and screenshots that exist.
 - Approval is pinned to the content of `spec.md`, security included. Editing the spec afterwards makes the spec and mockup `stale` until they are approved again. Approving a spec that proposes to accept a risk accepts it; `approve` names the threats.
-- A change started with `--source <file>` is pinned to that requirements document. When the document changes, discover and the spec become `stale`.
+- A feature started with `--source <file>` is pinned to that requirements document. When the document changes, the spec becomes `stale` until it is approved again.
 
 ## Acceptance criteria
 
@@ -65,7 +87,7 @@ Every criterion is a scenario with an id. Everything downstream (plan steps, moc
 - THEN the file contains only the filtered rows
 ```
 
-`(ui)` marks a criterion a person can see on a screen. Ids are never renumbered or reused within a change. A test names the id it proves (`AC-3: ...`); a `(ui)` criterion is proven by `screenshots/AC-3-<slug>.png` in the change folder.
+`(ui)` marks a criterion a person can see on a screen. Ids are never renumbered or reused within a change. The same format is used in `spec.md`, `change.md` and `bug.md`. A test names the id it proves (`AC-3: ...`); a `(ui)` criterion is proven by `screenshots/AC-3-<slug>.png` in the change folder.
 
 ## Security criteria
 

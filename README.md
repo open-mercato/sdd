@@ -1,22 +1,24 @@
 # Open Mercato SDD
 
-A spec-driven development workflow for coding agents: seven skills and one state script. An initiative goes in; a verified pull request and an updated description of the system come out.
+A spec-driven development workflow for coding agents: eight skills and one state script. A request goes in; a verified pull request and an updated description of the system come out. How much process it gets depends on what it is: a moved button, a bug or a feature.
 
 **Status: preview.** The state script and the review server are covered by automated tests. The skills have been exercised by agents on a small example repository only; see [docs/test-results.md](docs/test-results.md) for what was and was not tested.
 
-## The six stages
+## Three tracks
 
-| # | Stage | Skill | Leaves behind | Gate |
-|---|-------|-------|---------------|------|
-| – | entry | `om-sdd` | `.ai/sdd/`, `change.json` | – |
-| 1 | discover | `om-sdd-discover` | `brief.md` for one initiative | owner confirms scope |
-| 2 | spec + security + plan | `om-sdd-spec` | `spec.md` with acceptance criteria, threats and `SEC-n` criteria, a performance budget and the plan; `review.md` from one independent review | check passes, review not no-go, no open questions, human approves |
-| 3 | mockup | `om-sdd-mockup` | high-fidelity mockup, reviewer comments | no open comments, human approves |
-| 4 | implement | `om-sdd-implement` | pull request | all steps done, recorded green gate |
-| 5 | verify | `om-sdd-verify` | `verify.md`, evidence per criterion | every criterion has evidence |
-| 6 | ship | `om-sdd-ship` | `capabilities/*.md` and threat model updated in the pull request, which is marked ready for review | a human merges |
+The entry skill `om-sdd` reads the request and the code, picks a track and starts the change on its own branch.
 
-Threat modeling and the readiness review used to be separate stages after the spec's approval. Every control they added sent an approved spec back through approval, mockup and review again, and a small change could loop for hours. They now run inside the spec stage: one review covers correctness, security and performance at once, with fixed severities and at most two rounds.
+| Track | When | Stages | Human steps |
+|-------|------|--------|-------------|
+| quick | small, no risk area: a moved button, a label, a style fix | implement (`om-sdd-quick`, a few-line `change.md`) → verify → ship | merge |
+| bug | existing behavior differs from what was intended | diagnose (`om-sdd-fix`: failing test, root cause, blast radius) → implement (`om-sdd-fix`) → verify → ship | merge |
+| feature | everything else | spec (`om-sdd-spec`) → mockup (`om-sdd-mockup`) → implement (`om-sdd-implement`) → verify → ship | approve spec, approve mockup, merge |
+
+`om-sdd-verify` and `om-sdd-ship` serve all three.
+
+- **The quick track is checked, not trusted.** The script refuses to record a quick change whose diff touches authentication, permissions, tenancy, money or migrations, changes a schema or dependencies, removes a public export, or spans more than eight source files. `escalate feature` moves it to the feature track; the code stays.
+- **A bug is red before green.** `repro` records a failing reproduction before the fix and requires it to pass after. `bug.md` names the root cause and where else the same cause occurs; what the fix leaves needs an issue before the change is recorded.
+- **A feature is one spec.** Scope, acceptance criteria, threats with `SEC-n` criteria, a performance budget and the plan are one document, reviewed once for correctness, security and performance, with fixed severities and at most two rounds, then approved once. Separate discovery, threat-modeling and readiness stages used to send approved specs around a loop for hours.
 
 ## Install
 
@@ -34,7 +36,7 @@ This copies the skills into `.claude/skills/`, vendors the state script and the 
 
 The agent does the stage work. `sdd.mjs` holds the state and the gates with no model involved, so a gate cannot be talked past.
 
-Two commands belong to a person, typed in a terminal and confirmed with the change id:
+On the feature track, two commands belong to a person, typed in a terminal and confirmed with the change id:
 
 ```
 node .ai/sdd/sdd.mjs approve spec
@@ -47,9 +49,11 @@ Outside a terminal `approve` is refused. Automation that must approve sets `SDD_
 
 | Command | Guarantee |
 |---------|-----------|
-| `new` | one branch per change; state cannot be recorded from another branch |
+| `new --track` | one track and one branch per change; state cannot be recorded from another branch |
+| `done implement` (quick) | the diff touches no risk area, schema, dependency or public export and at most eight source files; otherwise `escalate feature` |
+| `repro` | a bug's reproduction fails before the fix and passes after it, on the current code |
 | `approve` | pinned to the content of `spec.md`, security included; a later edit makes spec and mockup stale; accepted risks are named and recorded |
-| `new --source <file>` | a requirements document is pinned; when it changes, discover and the spec are stale |
+| `new --source <file>` | a requirements document is pinned; when it changes, the spec is stale until approved again |
 | `plan`, `step next`, `step done` | progress with commits, resumable, phases in order |
 | `run-gate` | runs the base branch's validation commands, records the result for the current code, continues after an interruption |
 | `diff-signals` | removed exports, destructive migrations, source without tests, silenced checks, possible secrets, leftover mockup markup, a changed gate |
@@ -72,7 +76,7 @@ node .claude/skills/om-sdd-mockup/review/server.mjs --change .ai/specs/<change>
 ## Repository layout
 
 ```
-skills/            the seven skills (SKILL.md each), the state script, the review overlay and server
+skills/            the eight skills (SKILL.md each), the state script, the review overlay and server
 test/              automated tests of the state script and the review server
 examples/mini-erp/ a small multi-tenant app used as a target for agent runs
 scenarios/         agent test scenarios: prompts, setups, expected outcomes
@@ -84,11 +88,11 @@ install.mjs        installs the skills into a repository
 ## Test
 
 ```
-npm test                      # state script and review server, 26 tests
+npm test                      # state script, mockup kit and review server, 39 tests
 ```
 
 Agent runs are described in [scenarios/README.md](scenarios/README.md).
 
 ## Not covered
 
-This set covers the path from idea to verified pull request. It does not cover issue triage, merge queues, dependency audits or pipeline setup, and the threat model in the spec stage is design-level, not a penetration test.
+This set covers the path from request to verified pull request. It does not cover issue triage, merge queues, dependency audits or pipeline setup, and the threat model in the spec stage is design-level, not a penetration test.

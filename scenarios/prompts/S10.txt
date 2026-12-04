@@ -1,0 +1,3 @@
+Bug report from a customer: if I clear a company's tax ID and save, the company still shows a tax ID field with nothing in it, and filtering companies "without tax ID" misses it. Clearing the field should remove the tax ID. Service and API only, there is no UI in this project.
+
+Setup: none. The cause (`input.taxId ?? null` keeps an empty string) occurs in both createCompany and updateCompany; the diagnosis must find both.

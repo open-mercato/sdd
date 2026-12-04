@@ -1,6 +1,6 @@
 ---
 name: om-sdd-spec
-description: Stage 2 of SDD. Writes one spec that contains its own security model and implementation plan - behavior as numbered acceptance criteria, design decisions, threats with SEC criteria, performance budgets and phased steps - then has it reviewed once, independently, for correctness, security and performance before the single human approval. Skeleton first with a hard open-questions gate. Use for "write the spec", "spec this", "threat model this", "is this ready to build", or to revise a spec after mockup feedback.
+description: The first stage of a feature in SDD. Writes one spec that contains its own security model and implementation plan - behavior as numbered acceptance criteria, design decisions, threats with SEC criteria, performance budgets and phased steps - then has it reviewed once, independently, for correctness, security and performance before the single human approval. Skeleton first with a hard open-questions gate; scope, outcome and slicing are decided here too. Use for "write the spec", "spec this", "threat model this", "is this ready to build", or to revise a spec after mockup feedback.
 ---
 
 # Spec + security + plan
@@ -11,13 +11,14 @@ Read `.ai/sdd/CONVENTIONS.md` first. Arguments: `--auto` for unattended runs.
 
 ## Steps
 
-1. **Load context.** The brief named in `change.json`, the repository's agent instructions, the code of the affected area, the capability files the change touches, and `.ai/specs/security/threat-model.md` when it exists. Read how requests are authenticated, how data is scoped and where input is validated in that area. The code describes current behavior; older specs do not. Stop reading once you can name the modules, contracts and controls involved.
-2. **Skeleton first.** Write `spec.md` with TLDR, Problem and an `## Open Questions` block: every decision that would force a rewrite if guessed wrong, one per line, answerable in a word or a choice. Include the brief's open questions and unconfirmed assumptions, and the scope itself when `status` shows it unconfirmed, so the owner answers everything in one round. Always ask whether a change that bundles two independently deployable capabilities should be split. Ask now about any security control or performance limit a user would see (a refusal, a limit, a notice, a sign-in requirement): it is a product decision.
+1. **Load context.** The request, linked issues and notes the user points at, the requirements document when `change.json` names a `source`, the code a quick change or bug left when `status` says the change was escalated (with its `change.md` or `bug.md`), the repository's agent instructions, the code of the affected area, the capability files the change touches, and `.ai/specs/security/threat-model.md` when it exists. Read how requests are authenticated, how data is scoped and where input is validated in that area. The code describes current behavior; older specs do not. Stop reading once you can name the modules, contracts and controls involved.
+2. **Skeleton first.** Write `spec.md` with TLDR, Outcome, Problem, Scope and an `## Open Questions` block: every decision that would force a rewrite if guessed wrong, one per line, answerable in a word or a choice. Outcome says what is true for whom when this is done and how anyone will know; Scope says what is in and, as plainly, what is out. Tag a claim you could not trace to the request, a ticket or the code as `[ASSUMPTION]` and put it in the questions, so the owner confirms scope and design in one round. Never ask what the repository already answers.
+   - **One change, one outcome.** When the request holds several independently shippable parts, ask which goes first and list the rest under `## Later slices`, one line each; each becomes its own change when its turn comes. A spec that grows past about eight criteria is usually two changes. Ask now about any security control or performance limit a user would see (a refusal, a limit, a notice, a sign-in requirement): it is a product decision.
 3. **Stop for answers.** Do not design until the user has answered. Move each answered question out of `## Open Questions` into `## Decisions`, with the answer and who gave it; an empty list reads `- None`. With `--auto`, choose the most reversible, smallest-scope answer for each question, record it under `## Resolved assumptions`, and mark any that touch security, data scoping or a public contract `NEEDS HUMAN CONFIRMATION`.
 4. **Fill in the spec** from `references/spec-template.md`. Omit sections that would be empty.
    - Behavior goes in `## Requirements` as ADDED, MODIFIED or REMOVED requirements. Each has at least one acceptance criterion in the `AC-n` format.
    - Design covers only what is unique to this change. Do not re-document the framework or standard CRUD. Every module, route, event, entity, permission and config key you name must exist in the code or be created by a plan step: search for it, do not recall it.
-   - Length follows the change. A rule inside one service is about a page; no section restates the request or the brief.
+   - Length follows the change. A rule inside one service is about a page; no section restates the request.
    - A new rule on an existing operation changes behavior even when the requirement itself is new. Whenever a request that succeeds today will be rejected or answered differently, the requirement carries `Frozen by:` and its phase starts with a characterization step.
    - Compare every change to a public surface with `BACKWARD_COMPATIBILITY.md` when the repository has one; name the migration or deprecation path.
 5. **Model the threats** in `## Security`, in the same pass as the design, so every control is in the spec before the mockup and the approval.
@@ -58,6 +59,12 @@ Severity is fixed, not a matter of taste:
 - `no-go`: a Critical is still open after round 2. Stop and report the finding to the owner with the options. Do not start another round.
 
 When no second agent is available, write that in `review.md` and your report; do not review your own spec and call it independent.
+
+## Requirements that already exist
+
+When the change was started with `--source <path>`, that document is the authority and the spec indexes it rather than rewriting it: each requirement cites the section of the source it comes from. Read it in full before asking anything; external requirements usually describe a solution, rarely say what is out of scope, often hold several changes and seldom state a success measure. What they leave open goes into Open Questions, addressed to whoever owns the document.
+
+Approval is pinned to the version of the document. When it changes, `status` shows the spec as stale: compare the versions, revise the affected requirements, criteria and plan steps, re-review what changed, and ask for approval again.
 
 ## Revising after mockup feedback or a failed review
 

@@ -73,11 +73,9 @@ function specced(r, spec = SPEC) {
   assert.equal(out.code, 0, out.out);
 }
 
-// Brings a no-UI change to "validated": spec, security and review done, spec approved.
+// Brings a no-UI feature to an approved spec: spec, security and review done.
 function validated(r) {
-  r.sdd(['new', 'export', '--no-ui']);
-  r.file('brief.md', '# Export\n');
-  r.sdd(['done', 'discover']);
+  r.sdd(['new', 'export', '--track', 'feature', '--no-ui']);
   specced(r);
   assert.equal(r.approve('spec').code, 0);
   r.commit('spec');
@@ -98,7 +96,7 @@ function implemented(r) {
 test('new on the base branch creates the change branch and works from a subdirectory', () => {
   const r = repo();
   fs.mkdirSync(path.join(r.dir, 'packages', 'app'), { recursive: true });
-  const out = r.sdd(['new', 'export', '--no-ui'], { cwd: path.join(r.dir, 'packages', 'app') });
+  const out = r.sdd(['new', 'export', '--track', 'feature', '--no-ui'], { cwd: path.join(r.dir, 'packages', 'app') });
   assert.equal(out.code, 0, out.out);
   assert.equal(r.sh('git branch --show-current').stdout.trim(), 'feat/export');
   assert.equal(r.state().branch, 'feat/export');
@@ -107,17 +105,17 @@ test('new on the base branch creates the change branch and works from a subdirec
 
 test('state cannot be recorded from another branch', () => {
   const r = repo();
-  r.sdd(['new', 'export', '--no-ui']);
-  r.file('brief.md', '# b\n');
+  r.sdd(['new', 'export', '--track', 'feature', '--no-ui']);
+  r.file('spec.md', SPEC);
   r.sh('git switch -q -c other');
-  const out = r.sdd(['done', 'discover']);
+  const out = r.sdd(['done', 'spec']);
   assert.equal(out.code, 1);
   assert.match(out.out, /lives on branch "feat\/export"/);
 });
 
 test('approve needs a person: refused without a terminal, visible when non-interactive', () => {
   const r = repo();
-  r.sdd(['new', 'export', '--no-ui']);
+  r.sdd(['new', 'export', '--track', 'feature', '--no-ui']);
   specced(r);
   const refused = r.sdd(['approve', 'spec', '--by', 'agent']);
   assert.equal(refused.code, 1);
@@ -130,7 +128,7 @@ test('approve needs a person: refused without a terminal, visible when non-inter
 
 test('a spec with open questions, no criteria or an uncovered criterion cannot be approved', () => {
   const r = repo();
-  r.sdd(['new', 'export', '--no-ui']);
+  r.sdd(['new', 'export', '--track', 'feature', '--no-ui']);
   r.file('spec.md', SPEC.replace('## Requirements', '## Open Questions\n- Q1: which columns?\n## Requirements'));
   assert.match(r.approve('spec').out, /open question/);
   r.file('spec.md', SPEC.replace('1. limit - delivers AC-2 - test: test/a.test.js', '1. limit - test: test/a.test.js'));
@@ -150,26 +148,24 @@ test('editing the spec after approval makes every later stage stale', () => {
   assert.match(r.sdd(['status']).out, /spec\s+stale/);
 });
 
-test('a pinned requirements document that changes makes discover and the spec stale', () => {
+test('a pinned requirements document that changes makes the spec stale until it is approved again', () => {
   const r = repo();
   fs.mkdirSync(path.join(r.dir, 'docs'));
   fs.writeFileSync(path.join(r.dir, 'docs', 'prd.md'), '# PRD v1\n');
-  r.sdd(['new', 'export', '--no-ui', '--source', 'docs/prd.md']);
-  r.file('brief.md', '# b\n');
-  r.sdd(['done', 'discover']);
+  assert.match(r.sdd(['new', 'export', '--track', 'quick', '--source', 'docs/prd.md']).out, /--source belongs to a feature/);
+  r.sdd(['new', 'export', '--track', 'feature', '--no-ui', '--source', 'docs/prd.md']);
   specced(r);
   assert.equal(r.approve('spec').code, 0);
   fs.writeFileSync(path.join(r.dir, 'docs', 'prd.md'), '# PRD v2\n');
-  const status = r.sdd(['status']).out;
-  assert.match(status, /discover\s+stale/);
-  assert.match(status, /spec\s+stale/);
-  r.sdd(['done', 'discover']);
-  assert.match(r.sdd(['status']).out, /spec\s+stale/, 'the spec must be approved again against the new document');
+  assert.match(r.sdd(['status']).out, /spec\s+stale/);
+  assert.equal(r.sdd(['gate', 'implement']).code, 1);
+  assert.equal(r.approve('spec').code, 0);
+  assert.match(r.sdd(['status']).out, /spec\s+approved/);
 });
 
 test('the spec stage needs a complete Security section with every SEC criterion planned', () => {
   const r = repo();
-  r.sdd(['new', 'export', '--no-ui']);
+  r.sdd(['new', 'export', '--track', 'feature', '--no-ui']);
   r.file('review.md', 'Verdict: go\n');
   r.file('spec.md', SPEC.replace(/## Security[\s\S]*?## Plan/, '## Plan').replace(', SEC-1', ''));
   assert.match(r.sdd(['done', 'spec']).out, /no "## Security" section/);
@@ -183,7 +179,7 @@ test('the spec stage needs a complete Security section with every SEC criterion 
 
 test('an accepted risk is approved together with the spec', () => {
   const r = repo();
-  r.sdd(['new', 'export', '--no-ui']);
+  r.sdd(['new', 'export', '--track', 'feature', '--no-ui']);
   specced(r, SPEC.replace('### Security criteria', '#### T-2: Slow export (Denial of service, low)\n- Decision: accept\n- Reason: internal\n### Security criteria'));
   const out = r.approve('spec');
   assert.equal(out.code, 0, out.out);
@@ -193,9 +189,7 @@ test('an accepted risk is approved together with the spec', () => {
 
 test('the spec stage needs a review whose verdict is not no-go', () => {
   const r = repo();
-  r.sdd(['new', 'export', '--no-ui']);
-  r.file('brief.md', '# b\n');
-  r.sdd(['done', 'discover']);
+  r.sdd(['new', 'export', '--track', 'feature', '--no-ui']);
   r.file('spec.md', SPEC);
   assert.match(r.sdd(['done', 'spec']).out, /review\.md is missing/);
   r.file('review.md', '**Verdict: no-go.** One Critical left after two rounds.\n');
@@ -208,13 +202,6 @@ test('the spec stage needs a review whose verdict is not no-go', () => {
   assert.match(r.sdd(['status']).out, /Next: om-sdd-implement/);
 });
 
-test('a change started before the merge keeps its security.md', () => {
-  const r = repo();
-  r.sdd(['new', 'export', '--no-ui']);
-  r.file('security.md', SPEC.match(/## Security\n([\s\S]*?)## Plan/)[1]);
-  specced(r, SPEC.replace(/## Security[\s\S]*?## Plan/, '## Plan'));
-  assert.equal(r.approve('spec').code, 0);
-});
 
 test('steps are recorded in phase order and implement needs every step and a green gate', () => {
   const r = repo();
@@ -321,19 +308,6 @@ test('ship needs the capability file and the threat model to cite the change', (
   assert.match(r.sdd(['status']).out, /the change is shipped/);
 });
 
-test('a change recorded as archived reads as shipped, and the old stage name still works', () => {
-  const r = repo();
-  implemented(r);
-  r.file('verify.md', 'Verdict: pass\n');
-  r.sdd(['done', 'verify', '--verdict', 'pass']);
-  assert.match(r.sdd(['gate', 'archive']).out, /Gate open for ship/);
-  const file = path.join(r.dir, '.ai', 'specs', r.change(), 'change.json');
-  const c = JSON.parse(fs.readFileSync(file, 'utf8'));
-  c.stages.archive = { status: 'done' };
-  delete c.stages.ship;
-  fs.writeFileSync(file, JSON.stringify(c));
-  assert.match(r.sdd(['status']).out, /ship\s+done/);
-});
 
 test('diff-signals reports what the branch added, and skill files are not noise', () => {
   const r = repo();
@@ -368,4 +342,130 @@ test('a verifier can correct its report and record again while the code is uncha
   assert.equal(r.sdd(['done', 'verify', '--verdict', 'fail']).code, 0);
   r.file('verify.md', 'Verdict: fail\n\nWording corrected.\n');
   assert.equal(r.sdd(['done', 'verify', '--verdict', 'fail']).code, 0);
+});
+
+// ---------- tracks ----------
+
+const CHANGE = `# Move the export button
+## Why
+Users miss it below the table.
+##### AC-1 (ui): Export sits in the page header
+- WHEN the orders list opens
+- THEN Export is in the header actions
+`;
+
+const BUG = `# Export ignores the status filter
+## Reproduction
+Filter by status, export: all statuses come back. test/bug.test.js
+## Root cause
+src/a.js builds the query before the filter is applied.
+## Blast radius
+Searched for the same query builder: only the export uses it.
+##### AC-1: Export respects the status filter
+- WHEN the list is filtered by status and exported
+- THEN only rows with that status are exported
+## Follow-ups
+- None
+`;
+
+test('a change needs a track, and the track names the branch and the next skill', () => {
+  const r = repo();
+  assert.match(r.sdd(['new', 'export']).out, /--track quick\|feature\|bug/);
+  assert.equal(r.sdd(['new', 'export-fix', '--track', 'bug']).code, 0);
+  assert.equal(r.sh('git branch --show-current').stdout.trim(), 'fix/export-fix');
+  assert.match(r.sdd(['status']).out, /Next: om-sdd-fix/);
+  assert.deepEqual(Object.keys(r.state().stages), ['diagnose', 'implement', 'verify', 'ship']);
+});
+
+test('a quick change goes from change.md to shipped with no approval', () => {
+  const r = repo();
+  r.sdd(['new', 'move-export', '--track', 'quick']);
+  assert.match(r.sdd(['status']).out, /Next: om-sdd-quick/);
+  r.file('change.md', CHANGE.replace('##### AC-1', '##### AC-2: a\n##### AC-3: b\n##### AC-4: c\n##### AC-1'));
+  assert.match(r.sdd(['check']).out, /at most 3: run escalate feature/);
+  r.file('change.md', CHANGE);
+  fs.writeFileSync(path.join(r.dir, 'src', 'a.js'), 'export const a = 2;\n');
+  fs.writeFileSync(path.join(r.dir, 'test', 'a.test.js'), "test('AC-1: export in header', () => {});\n");
+  r.commit('move');
+  assert.equal(r.sdd(['run-gate']).code, 0);
+  const done = r.sdd(['done', 'implement']);
+  assert.equal(done.code, 0, done.out);
+  assert.match(r.approve('spec').out, /no approval stage/);
+  r.file('verify.md', 'Verdict: pass\n');
+  assert.match(r.sdd(['done', 'verify', '--verdict', 'pass']).out, /no evidence for AC-1/, 'a (ui) criterion needs its screenshot');
+  r.file('screenshots/AC-1-header.png', 'png');
+  assert.equal(r.sdd(['done', 'verify', '--verdict', 'pass']).code, 0);
+  assert.equal(r.sdd(['done', 'ship']).code, 0);
+  assert.match(r.sdd(['status']).out, /the change is shipped/);
+});
+
+test('a quick change that touches a risk area must become a feature, and keeps its code', () => {
+  const r = repo();
+  r.sdd(['new', 'move-export', '--track', 'quick']);
+  r.file('change.md', CHANGE);
+  fs.mkdirSync(path.join(r.dir, 'src', 'auth'));
+  fs.writeFileSync(path.join(r.dir, 'src', 'auth', 'session.js'), 'export const s = 1;\n');
+  fs.writeFileSync(path.join(r.dir, 'test', 'a.test.js'), "test('AC-1: x', () => {});\n");
+  r.commit('move');
+  assert.equal(r.sdd(['run-gate']).code, 0);
+  const out = r.sdd(['done', 'implement']);
+  assert.equal(out.code, 1);
+  assert.match(out.out, /not a quick change: it touches a risk area .*src\/auth\/session\.js/);
+  assert.match(out.out, /escalate feature/);
+  assert.equal(r.sdd(['escalate', 'feature']).code, 0);
+  assert.equal(r.state().track, 'feature');
+  assert.equal(r.state().escalatedFrom, 'quick');
+  const status = r.sdd(['status']).out;
+  assert.match(status, /feature \(escalated from quick\)/);
+  assert.match(status, /Next: om-sdd-spec/);
+  assert.ok(fs.existsSync(path.join(r.dir, 'src', 'auth', 'session.js')));
+});
+
+test('a bug is reproduced red before the fix and green after it', () => {
+  const r = repo();
+  r.sdd(['new', 'export-filter', '--track', 'bug']);
+  assert.match(r.sdd(['done', 'diagnose']).out, /bug\.md is missing/);
+  r.file('bug.md', BUG.replace(/## Root cause\n.*\n/, ''));
+  assert.match(r.sdd(['done', 'diagnose']).out, /no "## Root cause" section/);
+  r.file('bug.md', BUG);
+  assert.match(r.sdd(['done', 'diagnose']).out, /no failing reproduction recorded/);
+  assert.match(r.sdd(['gate', 'implement']).out, /diagnose is not done/);
+  fs.writeFileSync(path.join(r.dir, 'ok.flag'), '');
+  assert.match(r.sdd(['repro', '--command', 'test -f ok.flag']).out, /does not show the bug/);
+  fs.rmSync(path.join(r.dir, 'ok.flag'));
+  assert.match(r.sdd(['repro', '--command', 'test -f fixed.flag']).out, /Reproduced/);
+  assert.equal(r.sdd(['done', 'diagnose']).code, 0);
+  assert.match(r.sdd(['repro']).out, /Still failing/);
+  fs.writeFileSync(path.join(r.dir, 'fixed.flag'), '');
+  fs.writeFileSync(path.join(r.dir, 'test', 'a.test.js'), "test('AC-1: status filter', () => {});\n");
+  assert.match(r.sdd(['repro']).out, /passes on the current code/);
+  assert.equal(r.sdd(['run-gate']).code, 0);
+  r.file('bug.md', BUG.replace('- None', '- The CSV import has the same builder'));
+  assert.match(r.sdd(['done', 'implement']).out, /follow-up without an issue link: The CSV import/);
+  r.file('bug.md', BUG.replace('- None', '- The CSV import has the same builder: #42'));
+  const done = r.sdd(['done', 'implement']);
+  assert.equal(done.code, 0, done.out);
+  assert.match(r.sdd(['status']).out, /red before the fix, green now/);
+  assert.match(r.sdd(['repro', '--command', 'true']).out, /already under way/);
+});
+
+test('a bug that cannot be reproduced says so, with what was tried', () => {
+  const r = repo();
+  r.sdd(['new', 'flaky-export', '--track', 'bug']);
+  r.file('bug.md', BUG);
+  assert.match(r.sdd(['done', 'diagnose', '--unreproducible']).out, /needs --reason/);
+  assert.equal(r.sdd(['done', 'diagnose', '--unreproducible', '--reason', 'tried 3 browsers and seed data']).code, 0);
+  assert.match(r.sdd(['status']).out, /not reproduced \(tried 3 browsers and seed data\)/);
+  assert.match(r.sdd(['plan']).out, /no plan/);
+});
+
+test('a quick change that adds a permission check in an ordinary file is not quick either', () => {
+  const r = repo();
+  r.sdd(['new', 'rename-company', '--track', 'quick', '--no-ui']);
+  r.file('change.md', '# Rename\n##### AC-1: managers rename companies\n- WHEN a\n- THEN b\n');
+  fs.writeFileSync(path.join(r.dir, 'src', 'a.js'), "export const a = 1;\nexport function rename(ctx) { requireFeature(ctx, 'orders.manage'); }\n");
+  fs.writeFileSync(path.join(r.dir, 'test', 'a.test.js'), "test('AC-1: rename', () => {});\n");
+  r.commit('rename');
+  assert.equal(r.sdd(['run-gate']).code, 0);
+  assert.match(r.sdd(['done', 'implement']).out, /touches a risk area .*src\/a\.js/);
 });

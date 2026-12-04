@@ -1,6 +1,6 @@
 ---
 name: om-sdd-verify
-description: Stage 5 of SDD. Independent code review and QA of the pull request against the spec's acceptance criteria and the approved mockup - deterministic diff signals, a real validation run, browser evidence per UI criterion - ending in a mechanical pass or fail. Use for "verify the PR", "review and QA this change".
+description: The verify stage of every SDD track. Independent code review and QA of the pull request against the change's acceptance criteria (spec.md, change.md or bug.md) and, for a feature, the approved mockup - deterministic diff signals, a real validation run, browser evidence per UI criterion - ending in a mechanical pass or fail. Use for "verify the PR", "review and QA this change".
 ---
 
 # Verify
@@ -9,15 +9,23 @@ Prove that what shipped is what was agreed. Evidence per criterion, from a conte
 
 Read `.ai/sdd/CONVENTIONS.md` first. Run `node .ai/sdd/sdd.mjs gate verify`; stop if it is closed.
 
+## What you verify against
+
+`status` names the track. The steps below are the same for all three; what changes is the document and the extra checks.
+
+- **feature:** `spec.md` (criteria, `SEC-n`, Performance, Design), `review.md` notes, the approved mockup.
+- **quick:** `change.md`. Also confirm the change really is small: anything in the diff that `change.md` does not explain is a major finding, and a behavior change outside its criteria is a blocker (it skipped the spec). The script has already refused risk areas, schema changes and dependencies.
+- **bug:** `bug.md`. Also confirm that the reproduction test fails on the base branch and passes on this one (run it on both), that the fix addresses the root cause it names rather than the symptom, and that every place under Blast radius marked affected is either fixed with a test or listed as a follow-up with an issue. Search for the same cause once yourself; a place the diagnosis missed is a major finding. A bug recorded as not reproduced is a hypothesis: say in `verify.md` what evidence the fix rests on.
+
 ## Steps
 
-1. **Use fresh eyes.** Run this stage in a subagent or session that has not seen the implementation conversation. It gets the spec, the mockup and the diff. It is read-only on source code. Check out the change's branch at the pull request head first: every script command below describes the checkout it runs in.
+1. **Use fresh eyes.** Run this stage in a subagent or session that has not seen the implementation conversation. It gets the change document, the mockup when there is one, and the diff. It is read-only on source code. Check out the change's branch at the pull request head first: every script command below describes the checkout it runs in.
 2. **Collect signals before reading code.**
    - `node .ai/sdd/sdd.mjs diff-signals`: leads from the diff (removed exports, destructive migrations, source without tests, silenced checks, leftover mockup markup, risk areas). Confirm each in the code; a confirmed lead is a finding at the level shown.
    - The pull request's merge state and required checks. A conflict or a red required check is a blocker finding. Neither stops the review: finish it so the author gets everything in one pass.
 3. **Run the gate yourself.** `node .ai/sdd/sdd.mjs run-gate`. Never call code ready on someone else's test results. If the local gate is green while CI is red, say so: that points at the environment, not the code.
 4. **Review the diff** with `references/review-checklist.md`, plus the repository's own review checklist and compatibility policy, which extend it. Every finding has a severity, a file and line, the consequence, and a concrete fix.
-5. **Test the behavior** with `references/qa-scenarios.md`. For each `(ui)` criterion walk the scenario in a real browser and save `screenshots/AC-<n>-<slug>.png` in the change folder. Compare each screen with the approved mockup's screenshots in `mockup/screenshots/` (the mockup route itself is gone by now): layout, components, copy, states.
+5. **Test the behavior** with `references/qa-scenarios.md`. For each `(ui)` criterion walk the scenario in a real browser and save `screenshots/AC-<n>-<slug>.png` in the change folder. For a feature, compare each screen with the approved mockup's screenshots in `mockup/screenshots/` (the mockup route itself is gone by now): layout, components, copy, states. For a quick change, compare with the screens around it: the change should look like it was always there.
 6. **Build the evidence table.** `node .ai/sdd/sdd.mjs evidence` lists every acceptance and security criterion with the tests in this branch that name it and its screenshots. For each test it lists, check that it exercises the WHEN and asserts the THEN: a test that names an id and asserts nothing is a major finding. For each `SEC-n`, also try the attack yourself against the running test instance; a control that only its own test can see is a blocker.
 7. **Try to break it.** In a scratch copy outside the repository, change the new code in a few ways that should matter (drop a condition, widen a scope, flip a comparison) and run the tests. A change no test notices is a finding: major when it breaks a criterion, minor when it breaks a detail from Design.
 8. **Decide mechanically.** `pass` only when every criterion has passing evidence, the gate is green, and no blocker or unwaived major is open. Otherwise `fail`.
