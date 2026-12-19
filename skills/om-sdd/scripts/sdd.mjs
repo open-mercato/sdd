@@ -17,12 +17,19 @@
 //   node sdd.mjs run-gate [change]              runs validation.commands, records the result
 //   node sdd.mjs diff-signals [change] [--base <ref>] [--json]
 //   node sdd.mjs evidence [change] [--base <ref>]
+//   node sdd.mjs lock acquire|renew|release|status|list|steal|prune ...
+//
+//   node sdd.mjs new <slug> --track quick|feature|bug [--here]   --here keeps a non-base branch
 
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import {
+  acquireLock, renewLock, releaseLock, stealLock, lockStatus, listLocks, pruneLocks,
+  formatLock, enforceEnabled, requireHeldLock, resolveLocksDir,
+} from './locks.mjs';
 
 // Every change takes one track, chosen when it starts. A feature gets the full path; security and the
 // readiness review are part of its spec stage, so a control the review adds never sends an approved spec
@@ -49,7 +56,7 @@ const TRACKS = {
 const QUICK_MAX_CRITERIA = 3;
 const QUICK_MAX_SOURCE_FILES = 8;
 
-const BOOLEAN = new Set(['json', 'no-ui', 'unreproducible']);
+const BOOLEAN = new Set(['json', 'no-ui', 'unreproducible', 'here', 'include-expired']);
 const argv = process.argv.slice(2);
 const flags = {};
 const pos = [];
@@ -116,7 +123,48 @@ function loadChange(id) {
 const stagesOf = (c) => TRACKS[c.track].stages;
 const docName = (c) => TRACKS[c.track].doc;
 const docText = (c) => read(changePath(c.id, docName(c)));
-const saveChange = (c) => fs.writeFileSync(changePath(c.id, 'change.json'), JSON.stringify(c, null, 2) + '\n');
+// Write to a sibling temp file and rename over the target so a concurrent reader
+// never observes a half-written change.json.
+function saveChange(c) {
+  const dest = changePath(c.id, 'change.json');
+  const tmp = `${dest}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  const body = JSON.stringify(c, null, 2) + '\n';
+  const fd = fs.openSync(tmp, 'w', 0o644);
+  try {
+    fs.writeSync(fd, body);
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  fs.renameSync(tmp, dest);
+}
+
+function changeLockResources(c) {
+  const slug = String(c.id || '').replace(/^\d{4}-\d{2}-\d{2}-/, '');
+  return [`change:${c.id}`, slug ? `change:${slug}` : null].filter(Boolean);
+}
+
+function enforceChangeLock(c) {
+  if (!enforceEnabled(config())) return;
+  const lockId = (flags['lock-id'] && flags['lock-id'] !== true ? flags['lock-id'] : null) || process.env.SDD_LOCK_ID;
+  try { requireHeldLock(changeLockResources(c), lockId); }
+  catch (err) { fail(err instanceof Error ? err.message : String(err)); }
+}
+
+function dirtyFiles() {
+  const out = git(['status', '--porcelain']);
+  if (!out) return [];
+  return out.split('\n').map((l) => l.trimEnd()).filter(Boolean);
+}
+
+function warnIfDirty() {
+  const dirty = dirtyFiles();
+  if (!dirty.length) return;
+  console.error('Warning: the working tree has uncommitted changes:');
+  for (const line of dirty.slice(0, 40)) console.error(`  ${line}`);
+  if (dirty.length > 40) console.error(`  … ${dirty.length - 40} more`);
+  console.error('Creating or switching branches will carry these changes with it.');
+}
 
 const PLAN = /^#{1,6}\s+(implementation\s+)?plan\s*$/i;
 
@@ -603,19 +651,28 @@ if (cmd === 'init') {
   const here = path.dirname(fileURLToPath(import.meta.url));
   fs.mkdirSync(path.join(specsDir(), 'capabilities'), { recursive: true });
   fs.mkdirSync('.ai/sdd', { recursive: true });
-  for (const [from, to] of [[path.join(here, 'sdd.mjs'), '.ai/sdd/sdd.mjs'], [path.join(here, '..', 'CONVENTIONS.md'), '.ai/sdd/CONVENTIONS.md']]) {
+  for (const [from, to] of [
+    [path.join(here, 'sdd.mjs'), '.ai/sdd/sdd.mjs'],
+    [path.join(here, 'locks.mjs'), '.ai/sdd/locks.mjs'],
+    [path.join(here, '..', 'CONVENTIONS.md'), '.ai/sdd/CONVENTIONS.md'],
+  ]) {
     if (fs.existsSync(from) && path.resolve(from) !== path.resolve(to)) fs.copyFileSync(from, to);
   }
   console.log(`Ready. Conventions: .ai/sdd/CONVENTIONS.md · Specs: ${specsDir()}`);
 } else if (cmd === 'new') {
   const slug = pos[1];
-  const usage = 'Usage: new <kebab-case-slug> --track quick|feature|bug [--title "..."] [--no-ui] [--source <path>]';
+  const usage = 'Usage: new <kebab-case-slug> --track quick|feature|bug [--title "..."] [--no-ui] [--source <path>] [--here]';
   if (!slug || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) fail(usage);
   const track = flags.track;
   if (!TRACKS[track]) fail(`${usage}\n  quick: a small change with no risk area, at most ${QUICK_MAX_CRITERIA} criteria\n  feature: anything else that adds or changes behavior\n  bug: existing behavior differs from what was intended`);
   if (flags.source && track !== 'feature') fail('--source belongs to a feature: a requirements document needs a spec.');
   const id = `${new Date().toISOString().slice(0, 10)}-${slug}`;
   if (fs.existsSync(changePath(id))) fail(`${changePath(id)} already exists`);
+  if (enforceEnabled(config())) {
+    const lockId = (flags['lock-id'] && flags['lock-id'] !== true ? flags['lock-id'] : null) || process.env.SDD_LOCK_ID;
+    try { requireHeldLock([`change:${slug}`, `change:${id}`], lockId); }
+    catch (err) { fail(err instanceof Error ? err.message : String(err)); }
+  }
   let source = null;
   if (flags.source && flags.source !== true) {
     const src = read(flags.source);
@@ -623,9 +680,16 @@ if (cmd === 'init') {
     source = { path: flags.source, hash: sha(src) };
   }
   // Start the change on its own branch when the command is run on the base branch.
+  // On any other branch, refuse unless --here: silently attaching would mix two changes.
   const base = baseRef(true);
   let branch = currentBranch();
-  if (base && branch && branch === base.replace(/^origin\//, '')) {
+  const baseName = base ? base.replace(/^origin\//, '') : null;
+  const onBase = Boolean(baseName && branch && branch === baseName);
+  if (!onBase && branch && branch !== 'HEAD' && !flags.here) {
+    fail(`This checkout is on "${branch}", not the base branch${baseName ? ` "${baseName}"` : ''}. Switch to the base branch so new can create the change branch, or pass --here to attach this change to the current branch.`);
+  }
+  if (onBase || flags.here) warnIfDirty();
+  if (onBase && !flags.here) {
     branch = flags.branch && flags.branch !== true ? flags.branch : `${TRACKS[track].branch}/${slug}`;
     if (git(['switch', '-c', branch]) === null) fail(`Could not create branch ${branch}. Create the change's branch yourself and run the command on it.`);
     console.log(`Branch: ${branch}`);
@@ -682,6 +746,7 @@ if (cmd === 'init') {
   const c = loadChange(resolveChange(pos[2]));
   if (c.track !== 'feature') fail(`A ${c.track} change has no approval stage: a human reviews and merges its pull request.`);
   requireBranch(c);
+  enforceChangeLock(c);
   const spec = read(changePath(c.id, 'spec.md'));
   if (spec === null) fail('spec.md is missing');
   const via = confirmHuman(c, stage);
@@ -712,6 +777,7 @@ if (cmd === 'init') {
   const c = loadChange(resolveChange(pos[2]));
   if (!stagesOf(c).includes(stage)) fail(`Usage: done <${stagesOf(c).join('|')}> [change] [--verdict <v>] [--pr <n>]   (${c.track} track)`);
   requireBranch(c);
+  enforceChangeLock(c);
   const b = blockers(c, stage);
   if (b.length) fail(`Gate closed for ${stage}:\n${b.map((x) => '  - ' + x).join('\n')}`);
   const need = [];
@@ -779,6 +845,7 @@ if (cmd === 'init') {
   const c = loadChange(resolveChange(pos[2]));
   if (c.track !== 'feature') fail(`A ${c.track} change has no mockup stage.`);
   requireBranch(c);
+  enforceChangeLock(c);
   c.ui = false;
   c.stages.mockup = { status: 'skipped', reason: flags.reason };
   saveChange(c);
@@ -788,6 +855,7 @@ if (cmd === 'init') {
   const c = loadChange(resolveChange(pos[1]));
   if (c.track !== 'bug') fail(`repro belongs to the bug track; ${c.id} is a ${c.track} change.`);
   requireBranch(c);
+  enforceChangeLock(c);
   const given = flags.command && flags.command !== true ? String(flags.command) : null;
   const command = given || (c.repro && c.repro.command);
   if (!command) fail('Usage: repro [change] --command "<command that runs the failing test>"');
@@ -796,6 +864,10 @@ if (cmd === 'init') {
   console.log(`RUN   ${command}`);
   const r = spawnSync(command, { shell: true, stdio: 'inherit' });
   const code = r.status === null ? 1 : r.status;
+  // 126/127 mean the shell could not run the command at all. That is not a failing test.
+  if (code === 126 || code === 127) {
+    fail(`The reproduction command could not be executed (exit ${code}: ${code === 127 ? 'command not found' : 'permission denied'}). Fix the command; a missing or unrunnable command does not show the bug.`);
+  }
   const state = codeState();
   if (first) {
     if (code === 0) fail('The reproduction passes on this code, so it does not show the bug. Make it fail for the reason in bug.md.');
@@ -814,6 +886,7 @@ if (cmd === 'init') {
   if (c.track === 'feature') fail(`${c.id} is already a feature.`);
   if (c.stages.ship.status === 'done') fail(`${c.id} is shipped. Start a new change.`);
   requireBranch(c);
+  enforceChangeLock(c);
   // The code on the branch stays; the change document becomes the spec's input and nothing counts as done.
   c.escalatedFrom = c.track;
   c.track = 'feature';
@@ -843,6 +916,7 @@ if (cmd === 'init') {
     console.log(next ? `${next.id} ${next.title}${next.acs.length ? ' (' + next.acs.join(', ') + ')' : ''}` : 'All steps done');
   } else if (sub === 'done') {
     requireBranch(c);
+    enforceChangeLock(c);
     const b = blockers(c, 'implement');
     if (b.length) fail(`Gate closed for implement:\n${b.map((x) => '  - ' + x).join('\n')}`);
     const step = steps.find((s) => s.id === pos[2]);
@@ -861,6 +935,7 @@ if (cmd === 'init') {
 } else if (cmd === 'run-gate') {
   const c = loadChange(resolveChange(pos[1]));
   requireBranch(c);
+  enforceChangeLock(c);
   const commands = gateCommands();
   if (!commands.length) fail('No validation.commands in .ai/agentic.config.json. List the commands CI runs (lint, typecheck, tests), in order.');
   // Continue an interrupted run when the code has not changed since its last recorded command.
@@ -909,7 +984,62 @@ if (cmd === 'init') {
   console.log(`Validation gate: ${gateGreen(c) ? 'green for the current code' : 'not green for the current code (run-gate)'}`);
   const missing = rows.filter((r) => !r.ok);
   if (missing.length) fail(`Missing evidence: ${missing.map((r) => r.id).join(', ')}. Behavior and security criteria need a test in this branch that names the id; ui criteria need screenshots/<AC-n>-*.png.`);
+} else if (cmd === 'lock') {
+  const sub = pos[1];
+  const resource = pos[2];
+  const lockId = flags['lock-id'] && flags['lock-id'] !== true ? String(flags['lock-id']) : (process.env.SDD_LOCK_ID || null);
+  const owner = flags.owner && flags.owner !== true ? String(flags.owner) : undefined;
+  const ttl = flags.ttl && flags.ttl !== true ? flags.ttl : undefined;
+  const wait = flags.wait && flags.wait !== true ? flags.wait : undefined;
+  const branch = flags.branch && flags.branch !== true ? String(flags.branch) : undefined;
+  const note = flags.note && flags.note !== true ? String(flags.note) : undefined;
+  const reason = flags.reason && flags.reason !== true ? String(flags.reason) : undefined;
+  const asJson = Boolean(flags.json);
+  const run = (fn) => {
+    try { return fn(); }
+    catch (err) { fail(err instanceof Error ? err.message : String(err)); }
+  };
+  if (sub === 'acquire') {
+    if (!resource) fail('Usage: lock acquire <resource> [--owner <id>] [--ttl <seconds>] [--wait <seconds>] [--branch <name>] [--note <text>]');
+    const lock = run(() => acquireLock(resource, { owner, ttl, wait, branch, note }));
+    if (asJson) console.log(JSON.stringify(lock, null, 2));
+    else { console.log(`Locked ${lock.resource}`); console.log(formatLock(lock)); }
+  } else if (sub === 'renew') {
+    if (!resource) fail('Usage: lock renew <resource> --lock-id <id> [--ttl <seconds>]');
+    const lock = run(() => renewLock(resource, lockId, { ttl }));
+    if (asJson) console.log(JSON.stringify(lock, null, 2));
+    else { console.log(`Renewed ${lock.resource}`); console.log(formatLock(lock)); }
+  } else if (sub === 'release') {
+    if (!resource) fail('Usage: lock release <resource> --lock-id <id>');
+    const lock = run(() => releaseLock(resource, lockId));
+    console.log(`Released ${lock.resource}`);
+  } else if (sub === 'status') {
+    if (!resource) fail('Usage: lock status <resource>');
+    const status = run(() => lockStatus(resource));
+    if (asJson) console.log(JSON.stringify(status, null, 2));
+    else if (!status.lock) console.log(`${resource}: unlocked`);
+    else {
+      console.log(`${resource}: ${status.held ? 'held' : 'expired'}`);
+      console.log(formatLock(status.lock));
+    }
+  } else if (sub === 'list') {
+    const rows = run(() => listLocks({ includeExpired: Boolean(flags['include-expired']) }));
+    if (asJson) console.log(JSON.stringify(rows, null, 2));
+    else if (!rows.length) console.log('No locks.');
+    else for (const row of rows) console.log(`${row.held ? 'held   ' : 'expired'}  ${row.resource}  ${row.lock ? row.lock.owner : ''}  ${row.lock ? row.lock.expiresAt : ''}`);
+  } else if (sub === 'steal') {
+    if (!resource) fail('Usage: lock steal <resource> --owner <id> --reason <text> [--ttl <seconds>]');
+    const lock = run(() => stealLock(resource, { owner, reason, ttl, branch, note }));
+    if (asJson) console.log(JSON.stringify(lock, null, 2));
+    else { console.log(`Stole ${lock.resource}`); console.log(formatLock(lock)); }
+  } else if (sub === 'prune') {
+    const result = run(() => pruneLocks());
+    console.log(`Pruned ${result.pruned} expired lock(s); ${result.kept} kept.`);
+  } else {
+    fail('Usage: lock acquire|renew|release|status|list|steal|prune');
+  }
+  if (process.env.SDD_LOCK_DEBUG) console.error(`locks dir: ${resolveLocksDir()}`);
 } else {
-  console.log('Commands: init · new · status · gate · check · approve · done · skip · repro · escalate · plan · step · run-gate · diff-signals · evidence');
+  console.log('Commands: init · new · status · gate · check · approve · done · skip · repro · escalate · plan · step · run-gate · diff-signals · evidence · lock');
   process.exit(cmd ? 1 : 0);
 }

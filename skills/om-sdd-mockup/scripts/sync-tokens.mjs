@@ -5,12 +5,14 @@
 //   node sync-tokens.mjs [--check] <change folder>/mockup [--globals apps/mercato/src/app/globals.css]
 import { spawnSync } from 'node:child_process'
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
 const SKILL_DIR = resolve(SCRIPT_DIR, '..')
 export const DEFAULT_GLOBALS = 'apps/mercato/src/app/globals.css'
+export const APP_GLOBALS = 'src/app/globals.css'
+export const FALLBACK_GLOBALS = join(SKILL_DIR, 'prototype', 'default-globals.css')
 const ASSETS_DIR = join(SKILL_DIR, 'prototype')
 const THEME_PREFIXES = ['--shadow-', '--z-index-', '--radius-', '--font-size-']
 const BUNDLED_STYLESHEETS = ['components.css', 'screens.css', 'prototype.css']
@@ -86,10 +88,72 @@ export function assertBundledVariablesResolve(generatedCss, assetsDirectory = AS
   }
 }
 
-export function buildTokens(globalsPath, assetsDirectory = ASSETS_DIR, source = DEFAULT_GLOBALS) {
-  if (!existsSync(globalsPath)) {
-    throw new Error(`No design tokens at ${source}. Pass --globals <path to the app's globals.css>, or build the mockup in the app instead.`)
+function readAgenticConfig(root) {
+  try { return JSON.parse(readFileSync(join(root, '.ai', 'agentic.config.json'), 'utf8')) } catch { return {} }
+}
+
+function posixRelative(from, to) {
+  const rel = relative(from, to)
+  if (!rel || rel.startsWith('..') || isAbsolute(rel)) return null
+  return rel.split('\\').join('/')
+}
+
+// Machine-specific absolute paths must never land in tokens.css: --check would
+// then fail when the same file is named relatively on another machine.
+export function displaySource(source, root, globalsPath) {
+  if (root && globalsPath) {
+    const rel = posixRelative(root, globalsPath)
+    if (rel) return rel
   }
+  if (source && !isAbsolute(source)) return String(source).split('\\').join('/')
+  if (globalsPath) {
+    const fallbackRel = posixRelative(SKILL_DIR, globalsPath)
+    if (fallbackRel) return fallbackRel
+    return basename(globalsPath)
+  }
+  return source ? basename(source) : DEFAULT_GLOBALS
+}
+
+function missingTokensError(source) {
+  return new Error(`No design tokens at ${source}. Pass --globals <path to the app's globals.css>, or build the mockup in the app instead.`)
+}
+
+// Resolution: explicit --globals → config mockup.globals → monorepo path → app path → built-in fallback.
+// An explicit path that does not exist still throws /Pass --globals/, matching the previous contract.
+export function resolveGlobals({ explicit = null, root, config } = {}) {
+  const cfg = config || (root ? readAgenticConfig(root) : {})
+  if (explicit) {
+    const abs = isAbsolute(explicit) ? explicit : resolve(root || process.cwd(), explicit)
+    if (!existsSync(abs)) throw missingTokensError(explicit)
+    return { path: abs, source: displaySource(explicit, root, abs), explicit: true, fallback: false }
+  }
+  const configured = cfg.mockup && typeof cfg.mockup.globals === 'string' ? cfg.mockup.globals.trim() : ''
+  if (configured) {
+    const abs = isAbsolute(configured) ? configured : resolve(root || process.cwd(), configured)
+    if (!existsSync(abs)) throw missingTokensError(configured)
+    return { path: abs, source: displaySource(configured, root, abs), explicit: false, fallback: false }
+  }
+  const candidates = [DEFAULT_GLOBALS, APP_GLOBALS]
+  for (const candidate of candidates) {
+    const abs = resolve(root || process.cwd(), candidate)
+    if (existsSync(abs)) return { path: abs, source: candidate, explicit: false, fallback: false }
+  }
+  if (!existsSync(FALLBACK_GLOBALS)) throw missingTokensError(DEFAULT_GLOBALS)
+  return {
+    path: FALLBACK_GLOBALS,
+    source: displaySource('prototype/default-globals.css', SKILL_DIR, FALLBACK_GLOBALS),
+    explicit: false,
+    fallback: true,
+  }
+}
+
+export function regenerateHint(target = '<change folder>/mockup', globals = null) {
+  const custom = globals && globals !== DEFAULT_GLOBALS
+  return `scripts/sync-tokens.mjs ${target}${custom ? ` --globals ${globals}` : ''}`
+}
+
+export function buildTokens(globalsPath, assetsDirectory = ASSETS_DIR, source = DEFAULT_GLOBALS, options = {}) {
+  if (!existsSync(globalsPath)) throw missingTokensError(source)
   const css = stripComments(readFileSync(globalsPath, 'utf8'))
   const root = parseDeclarations(readBlock(css, ':root'))
   const dark = parseDeclarations(readBlock(css, '.dark'))
@@ -107,10 +171,12 @@ export function buildTokens(globalsPath, assetsDirectory = ASSETS_DIR, source = 
     throw new Error('The .dark block does not define --background.')
   }
 
+  const label = displaySource(source, options.root, globalsPath)
+  const hintGlobals = options.hintGlobals || (source && source !== DEFAULT_GLOBALS ? source : null)
   const generated = [
     '/* GENERATED — do not edit by hand.',
-    ` * Source: ${source}`,
-    ' * Regenerate with the om-sdd-mockup skill: scripts/sync-tokens.mjs <change folder>/mockup',
+    ` * Source: ${label}`,
+    ` * Regenerate with the om-sdd-mockup skill: ${regenerateHint('<change folder>/mockup', hintGlobals)}`,
     ' */',
     '',
     ':root {',
@@ -131,7 +197,7 @@ export function buildTokens(globalsPath, assetsDirectory = ASSETS_DIR, source = 
 }
 
 export function parseSyncArguments(args) {
-  const out = { checkOnly: false, target: null, globals: DEFAULT_GLOBALS }
+  const out = { checkOnly: false, target: null, globals: null }
   for (let i = 0; i < args.length; i += 1) {
     if (args[i] === '--check') out.checkOnly = true
     else if (args[i] === '--globals' && args[i + 1] && !args[i + 1].startsWith('--')) out.globals = args[++i]
@@ -152,17 +218,37 @@ export function resolveMockupTarget(targetArgument, root) {
   return realpathSync(target)
 }
 
+function tokensComparable(css) {
+  return String(css || '').replace(/^\s*\* Source: .*$/m, ' * Source:')
+}
+
+function isCli() {
+  if (!process.argv[1]) return false
+  try {
+    return realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url))
+  } catch {
+    return resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+  }
+}
+
 function main() {
   try {
-    const { checkOnly, target: targetArgument, globals } = parseSyncArguments(process.argv.slice(2))
+    const { checkOnly, target: targetArgument, globals: explicitGlobals } = parseSyncArguments(process.argv.slice(2))
     const root = repoRoot()
     const target = resolveMockupTarget(targetArgument, root)
     const outputPath = join(target, 'tokens.css')
-    const generated = buildTokens(resolve(root, globals), ASSETS_DIR, globals)
+    const resolved = resolveGlobals({ explicit: explicitGlobals, root })
+    const generated = buildTokens(resolved.path, ASSETS_DIR, resolved.source, {
+      root,
+      hintGlobals: resolved.fallback ? null : (explicitGlobals ? resolved.source : (resolved.source !== DEFAULT_GLOBALS ? resolved.source : null)),
+    })
 
     if (checkOnly) {
       const current = existsSync(outputPath) ? readFileSync(outputPath, 'utf8') : ''
-      if (current !== generated) throw new Error(`tokens.css is out of date: ${outputPath}`)
+      if (tokensComparable(current) !== tokensComparable(generated) && current !== generated) {
+        const hint = regenerateHint(targetArgument, explicitGlobals || (resolved.source !== DEFAULT_GLOBALS ? resolved.source : null))
+        throw new Error(`tokens.css is out of date: ${outputPath}\nRegenerate with: ${hint}`)
+      }
       console.log('tokens.css is current.')
       return
     }
@@ -172,10 +258,10 @@ function main() {
     console.log(`Wrote ${outputPath} (${count} tokens).`)
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error))
-    process.exitCode = 2
+    process.exit(2)
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isCli()) {
   main()
 }

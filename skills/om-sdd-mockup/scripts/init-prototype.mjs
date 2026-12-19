@@ -8,7 +8,7 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { buildTokens, DEFAULT_GLOBALS, repoRoot } from './sync-tokens.mjs'
+import { buildTokens, repoRoot, resolveGlobals } from './sync-tokens.mjs'
 
 const SKILL_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const ASSETS_DIR = join(SKILL_DIR, 'prototype')
@@ -16,7 +16,7 @@ const COPIED = ['components.css', 'screens.css', 'prototype.css', 'prototype.js'
 const RENDERED = ['index.html']
 
 export function parseInitArguments(args) {
-  const out = { change: null, globals: DEFAULT_GLOBALS }
+  const out = { change: null, globals: null }
   for (let i = 0; i < args.length; i += 1) {
     const value = args[i + 1]
     if ((args[i] === '--change' || args[i] === '--globals') && value && !value.startsWith('--')) {
@@ -38,7 +38,7 @@ function render(filename, replacements) {
   return content
 }
 
-export function initializePrototype({ change, globals = DEFAULT_GLOBALS }, options = {}) {
+export function initializePrototype({ change, globals = null }, options = {}) {
   const root = options.root || repoRoot()
   const changeDir = resolve(change)
   const stateFile = join(changeDir, 'change.json')
@@ -53,7 +53,13 @@ export function initializePrototype({ change, globals = DEFAULT_GLOBALS }, optio
   const existing = [...COPIED, ...RENDERED, 'tokens.css'].filter((f) => existsSync(join(mockupDir, f)))
   if (existing.length) throw new Error(`A prototype already exists in ${relative(root, mockupDir)} (${existing.join(', ')}). Edit it; do not start over.`)
 
-  const tokens = (options.buildTokens || buildTokens)(resolve(root, globals), ASSETS_DIR, globals)
+  const resolved = options.globalsPath
+    ? { path: options.globalsPath, source: globals || options.globalsPath }
+    : resolveGlobals({ explicit: globals, root })
+  const tokens = (options.buildTokens || buildTokens)(resolved.path, ASSETS_DIR, resolved.source, {
+    root,
+    hintGlobals: resolved.fallback ? null : (globals ? resolved.source : (resolved.source !== 'apps/mercato/src/app/globals.css' ? resolved.source : null)),
+  })
   const replacements = {
     CHANGE: escapeHtml(id),
     TITLE: escapeHtml(state.title || id),
@@ -73,13 +79,19 @@ export function initializePrototype({ change, globals = DEFAULT_GLOBALS }, optio
   return relative(root, mockupDir)
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+function isCli() {
+  if (!process.argv[1]) return false
+  try { return realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url)) }
+  catch { return resolve(process.argv[1]) === fileURLToPath(import.meta.url) }
+}
+
+if (isCli()) {
   try {
     const dir = initializePrototype(parseInitArguments(process.argv.slice(2)))
     console.log(`Prototype ready: ${dir}/index.html`)
     console.log('Next: read references/screen-patterns.md, then build one .screen section per screen in the inventory.')
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error))
-    process.exitCode = 2
+    process.exit(2)
   }
 }

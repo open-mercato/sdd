@@ -459,6 +459,60 @@ test('a bug that cannot be reproduced says so, with what was tried', () => {
   assert.match(r.sdd(['plan']).out, /no plan/);
 });
 
+test('repro rejects exit 127 and 126 so a missing command is not a reproduction', () => {
+  const r = repo();
+  r.sdd(['new', 'missing-cmd', '--track', 'bug']);
+  r.file('bug.md', BUG);
+  const missing = r.sdd(['repro', '--command', 'sdd-definitely-not-a-command-xyz']);
+  assert.equal(missing.code, 1);
+  assert.match(missing.out, /could not be executed \(exit 127/);
+  assert.equal(r.state().repro, undefined);
+  fs.writeFileSync(path.join(r.dir, 'norexec.sh'), '#!/bin/sh\nexit 0\n');
+  fs.chmodSync(path.join(r.dir, 'norexec.sh'), 0o644);
+  const denied = r.sdd(['repro', '--command', './norexec.sh']);
+  assert.equal(denied.code, 1);
+  assert.match(denied.out, /could not be executed \(exit 126/);
+  assert.equal(r.state().repro, undefined);
+});
+
+test('new refuses a non-base branch unless --here is passed', () => {
+  const r = repo();
+  r.sh('git switch -q -c feat/already-going');
+  const refused = r.sdd(['new', 'export', '--track', 'feature', '--no-ui']);
+  assert.equal(refused.code, 1);
+  assert.match(refused.out, /not the base branch/);
+  assert.match(refused.out, /--here/);
+  assert.equal(r.sh('git branch --show-current').stdout.trim(), 'feat/already-going');
+  const attached = r.sdd(['new', 'export', '--track', 'feature', '--no-ui', '--here']);
+  assert.equal(attached.code, 0, attached.out);
+  assert.equal(r.state().branch, 'feat/already-going');
+});
+
+test('new warns when the working tree is dirty before creating a branch', () => {
+  const r = repo();
+  fs.writeFileSync(path.join(r.dir, 'src', 'a.js'), 'export const a = 9;\n');
+  const out = r.sdd(['new', 'export', '--track', 'quick', '--no-ui']);
+  assert.equal(out.code, 0, out.out);
+  assert.match(out.out, /uncommitted changes/);
+  assert.match(out.out, /src\/a\.js/);
+});
+
+test('locks.enforce refuses a mutating command without a matching lock-id', () => {
+  const r = repo();
+  const cfg = JSON.parse(fs.readFileSync(path.join(r.dir, '.ai', 'agentic.config.json'), 'utf8'));
+  cfg.locks = { enforce: true };
+  fs.writeFileSync(path.join(r.dir, '.ai', 'agentic.config.json'), JSON.stringify(cfg));
+  r.commit('enforce');
+  const refused = r.sdd(['new', 'export', '--track', 'quick', '--no-ui']);
+  assert.equal(refused.code, 1);
+  assert.match(refused.out, /locks\.enforce is true/);
+  const acquired = r.sdd(['lock', 'acquire', 'change:export', '--owner', 'tester', '--ttl', '60']);
+  assert.equal(acquired.code, 0, acquired.out);
+  const id = (acquired.out.match(/lock-id: (\S+)/) || [])[1];
+  const started = r.sdd(['new', 'export', '--track', 'quick', '--no-ui', '--lock-id', id]);
+  assert.equal(started.code, 0, started.out);
+});
+
 test('a quick change that adds a permission check in an ordinary file is not quick either', () => {
   const r = repo();
   r.sdd(['new', 'rename-company', '--track', 'quick', '--no-ui']);

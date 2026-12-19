@@ -24,13 +24,16 @@ The entry skill `om-sdd` reads the request and the code, picks a track and start
 
 ```
 node install.mjs /path/to/your/repo
+node install.mjs /path/to/module --harness cursor --host-app /path/to/open-mercato
 ```
 
-This copies the skills into `.claude/skills/`, vendors the state script and the conventions into `.ai/sdd/`, and creates `.ai/agentic.config.json` if there is none. Then:
+This copies the skills into `.claude/skills/` (or `.cursor/skills` / `.codex/skills` with `--harness`), vendors the state script and the conventions into `.ai/sdd/`, and creates `.ai/agentic.config.json` if there is none. The installer records `repoKind` (`monorepo`, `external-module` or `app`), optional `hostAppPath` and `mockup.globals`, and fills empty `validation.commands` from `typecheck`, `build` and `test` scripts when they exist. A publishable `package.json` that would pack `.ai/` or the harness folders gets a warning. Then:
 
 1. List the commands CI runs under `validation.commands` in `.ai/agentic.config.json`. Optional `security.commands` (dependency audit, secret scan) run after them.
 2. Commit `.ai/` and the skills on your base branch.
 3. Ask your agent to use the `om-sdd` skill.
+
+External Open Mercato modules use the same skills. Point `--host-app` or `mockup.globals` at the host app's `globals.css` when you have it; otherwise the mockup kit falls back to its built-in Open Mercato tokens.
 
 ## What a person does
 
@@ -49,9 +52,10 @@ Outside a terminal `approve` is refused. Automation that must approve sets `SDD_
 
 | Command | Guarantee |
 |---------|-----------|
-| `new --track` | one track and one branch per change; state cannot be recorded from another branch |
+| `new --track` | one track and one branch per change; state cannot be recorded from another branch. On a non-base branch it refuses unless `--here`. A dirty tree is listed before a branch is created |
 | `done implement` (quick) | the diff touches no risk area, schema, dependency or public export and at most eight source files; otherwise `escalate feature` |
-| `repro` | a bug's reproduction fails before the fix and passes after it, on the current code |
+| `repro` | a bug's reproduction fails before the fix and passes after it, on the current code. Exit 126 or 127 (not executable / not found) is an error, never "reproduced" |
+| `lock` | OS-atomic exclusive locks (`pr:<n>`, `change:<id>`, `area:<scope>`) shared by every worktree of the repository |
 | `approve` | pinned to the content of `spec.md`, security included; a later edit makes spec and mockup stale; accepted risks are named and recorded |
 | `new --source <file>` | a requirements document is pinned; when it changes, the spec is stale until approved again |
 | `plan`, `step next`, `step done` | progress with commits, resumable, phases in order |
@@ -62,7 +66,7 @@ Outside a terminal `approve` is refused. Automation that must approve sets `SDD_
 
 ## Mockup review
 
-For Open Mercato backend screens, `om-sdd-mockup` builds a static, clickable prototype in the change folder from its kit: tokens generated from the app's `globals.css` and stylesheets that reproduce the backend AppShell, DataTable, CrudForm and Kanban anatomy. It needs no running app and leaves nothing in application code. Other surfaces get a dev-only route built from the app's real components. Either way, one script tag adds the review overlay.
+For Open Mercato backend screens, `om-sdd-mockup` builds a static, clickable prototype in the change folder from its kit: tokens generated from the app's `globals.css` (or the built-in fallback when the repository is an external module) and stylesheets that reproduce the backend AppShell, DataTable, CrudForm and Kanban anatomy. It needs no running app and leaves nothing in application code. Other surfaces get a dev-only route built from the app's real components. Either way, one script tag adds the review overlay.
 
 ```
 node .claude/skills/om-sdd-mockup/scripts/init-prototype.mjs --change .ai/specs/<change>
@@ -88,7 +92,7 @@ install.mjs        installs the skills into a repository
 ## Test
 
 ```
-npm test                      # state script, mockup kit and review server, 39 tests
+npm test                      # state script, locks, installer, mockup kit and review server, 60 tests
 ```
 
 Agent runs are described in [scenarios/README.md](scenarios/README.md).

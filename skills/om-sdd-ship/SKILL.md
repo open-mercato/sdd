@@ -11,7 +11,7 @@ Read `.ai/sdd/CONVENTIONS.md` first. Run `node .ai/sdd/sdd.mjs gate ship`; stop 
 
 ## Steps
 
-1. **Work on the pull request branch.** Everything this stage writes goes into the same pull request as the code.
+1. **Work on the pull request branch.** Everything this stage writes goes into the same pull request as the code. When several agents share the repository, acquire `pr:<number>` with `node .ai/sdd/sdd.mjs lock acquire` first and release it after `done ship`. The lock directory is shared by every worktree of the clone.
 2. **Apply the requirements to `.ai/specs/capabilities/<capability>.md`,** one file per capability named in the change document (`### Capability: <slug>` in `spec.md`, or in a `change.md` that changes described behavior). A bug fix restores behavior the file already describes; when `bug.md` names a capability whose file does not cover that behavior, add the scenario its criterion proves. A change with no capability heading has nothing to apply. Otherwise:
    - ADDED: append the requirement with its criteria.
    - MODIFIED: replace the requirement of that exact name. If the file does not record it yet, add it.

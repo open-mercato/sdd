@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SKILL = path.join(ROOT, 'skills', 'om-sdd-mockup');
 const { initializePrototype, parseInitArguments } = await import(path.join(SKILL, 'scripts', 'init-prototype.mjs'));
-const { buildTokens, parseSyncArguments, resolveMockupTarget } = await import(path.join(SKILL, 'scripts', 'sync-tokens.mjs'));
+const { buildTokens, parseSyncArguments, resolveMockupTarget, resolveGlobals } = await import(path.join(SKILL, 'scripts', 'sync-tokens.mjs'));
 
 const STUB_TOKENS = () => ':root { --background: white; }\n';
 
@@ -97,4 +97,53 @@ test('token sync only writes into a real directory inside the repository', () =>
   fs.symlinkSync(outside, path.join(change, 'link'));
   assert.throws(() => resolveMockupTarget(path.join(change, 'link'), root), /symbolic link/);
   assert.deepEqual(parseSyncArguments(['--check', 'm', '--globals', 'g.css']), { checkOnly: true, target: 'm', globals: 'g.css' });
+});
+
+test('an external module without globals.css uses the built-in fallback tokens', () => {
+  const { root, change } = changeFolder();
+  const resolved = resolveGlobals({ root });
+  assert.equal(resolved.fallback, true);
+  assert.match(resolved.path, /default-globals\.css$/);
+  initializePrototype({ change }, { root });
+  const tokens = fs.readFileSync(path.join(change, 'mockup', 'tokens.css'), 'utf8');
+  assert.match(tokens, /GENERATED/);
+  assert.match(tokens, /--status-error-bg/);
+  assert.match(tokens, /Source: /);
+  assert.doesNotMatch(tokens, /\/tmp\/|\/home\/|\\\\/);
+});
+
+test('an explicit missing --globals path still says how to fix it', () => {
+  const { root } = changeFolder();
+  assert.throws(() => resolveGlobals({ explicit: 'no-such-globals.css', root }), /Pass --globals/);
+});
+
+test('sync-tokens --check accepts a relative or absolute path to the same globals.css', () => {
+  const { root, change } = changeFolder();
+  const globalsDir = path.join(root, 'src', 'app');
+  fs.mkdirSync(globalsDir, { recursive: true });
+  const used = new Set();
+  for (const f of ['components.css', 'screens.css', 'prototype.css']) {
+    for (const m of fs.readFileSync(path.join(SKILL, 'prototype', f), 'utf8').matchAll(/var\(\s*(--[A-Za-z0-9_-]+)/g)) used.add(m[1]);
+  }
+  const decl = (prefix, n) => Array.from({ length: n }, (_, i) => `${prefix}${i}: 1px;`).join('\n');
+  const rootTokens = [...used].map((v) => `${v}: 1px;`).join('\n') + '\n--status-error-bg: red;\n' + decl('--x-', 60);
+  fs.writeFileSync(path.join(globalsDir, 'globals.css'), `:root {\n${rootTokens}\n}\n.dark {\n--background: black;\n${decl('--d-', 40)}\n}\n@theme inline {\n${decl('--radius-', 15)}\n}\n`);
+  initializePrototype({ change, globals: 'src/app/globals.css' }, { root });
+  const mockup = path.join(change, 'mockup');
+  const sync = path.join(SKILL, 'scripts', 'sync-tokens.mjs');
+  const relative = spawnSync(process.execPath, [sync, '--check', mockup, '--globals', 'src/app/globals.css'], { cwd: root, encoding: 'utf8' });
+  assert.equal(relative.status, 0, relative.stdout + relative.stderr);
+  const absolute = spawnSync(process.execPath, [sync, '--check', mockup, '--globals', path.join(root, 'src/app/globals.css')], { cwd: root, encoding: 'utf8' });
+  assert.equal(absolute.status, 0, absolute.stdout + absolute.stderr);
+  const tokens = fs.readFileSync(path.join(mockup, 'tokens.css'), 'utf8');
+  assert.match(tokens, /Source: src\/app\/globals\.css/);
+  assert.match(tokens, /--globals src\/app\/globals\.css/);
+});
+
+test('sync-tokens exits non-zero when it fails', () => {
+  const sync = path.join(SKILL, 'scripts', 'sync-tokens.mjs');
+  const missing = spawnSync(process.execPath, [sync, '--check', '/no/such/mockup'], { encoding: 'utf8' });
+  assert.notEqual(missing.status, 0);
+  const usage = spawnSync(process.execPath, [sync], { encoding: 'utf8' });
+  assert.notEqual(usage.status, 0);
 });

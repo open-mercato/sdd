@@ -20,7 +20,7 @@ Three tracks, one change folder, one state file. This skill sets things up and r
 
    A "bug" whose fix changes a contract someone relies on is a feature. When unsure between quick and feature, choose feature in an unattended run; in an interactive run, state the track with one sentence of reasoning and continue unless the user changes it. Do not ask a question to choose a track.
 
-   Start it: `node .ai/sdd/sdd.mjs new <slug> --track <quick|feature|bug> --title "<title>"`. Run on the base branch, it creates the change's branch (`fix/<slug>` for a bug, `feat/<slug>` otherwise); every later stage works and commits there. Add `--no-ui` when nothing a person sees changes. For a feature whose requirements already exist as a document in the repository, add `--source <path>`.
+   Start it: `node .ai/sdd/sdd.mjs new <slug> --track <quick|feature|bug> --title "<title>"`. Run on the base branch, it creates the change's branch (`fix/<slug>` for a bug, `feat/<slug>` otherwise); every later stage works and commits there. On any other branch it refuses unless you pass `--here`. Add `--no-ui` when nothing a person sees changes. For a feature whose requirements already exist as a document in the repository, add `--source <path>`. When several agents share the repository, acquire `change:<slug>` (then `change:<id>`) with `sdd.mjs lock acquire` before mutating state; see `CONVENTIONS.md`.
 5. **Route.** Run the skill named on the `Next:` line. When the line says `blocked`, relay the blockers and stop. When a feature waits for human approval, give the user the exact command: `node .ai/sdd/sdd.mjs approve spec|mockup --by <name>`.
 
 ## Tracks
@@ -38,3 +38,4 @@ A quick change or a bug that turns out bigger is moved up with `escalate feature
 - Never skip a stage. The only stage that may be skipped is a feature's mockup, with `skip mockup --reason "..."`, for a change with no user interface.
 - Never choose a lower track to avoid a gate, and never move a change down. There is no command for it.
 - Never run `approve` yourself, and never set anything that makes it run without a person. It records a human decision; give the owner the command and stop.
+- The same skills run in the Open Mercato monorepo, in an external module, and in a standalone app. `install.mjs --harness claude|cursor|codex|all` chooses the skills directory.
