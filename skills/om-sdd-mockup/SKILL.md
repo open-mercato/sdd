@@ -28,7 +28,7 @@ A `(ui)` criterion no screen can show, or a screen no criterion asks for, is a g
   node <this skill>/scripts/init-prototype.mjs --change <change folder>
   ```
 
-  It creates `mockup/index.html`, the kit stylesheets, `prototype.js` and `tokens.css`, generated from `apps/mercato/src/app/globals.css` (`--globals <path>` for another location). It refuses to overwrite an existing prototype. Never edit `tokens.css`; refresh or audit it with `scripts/sync-tokens.mjs [--check] <change folder>/mockup`.
+  It creates `mockup/index.html`, the kit stylesheets, `prototype.js` and `tokens.css`. Tokens resolve in this order: `--globals <path>`, `.ai/agentic.config.json` `mockup.globals`, `apps/mercato/src/app/globals.css`, `src/app/globals.css`, then the kit's built-in `prototype/default-globals.css`. That fallback is what lets an external module or a standalone app build a prototype without the monorepo. An explicit `--globals` path that does not exist is an error. It refuses to overwrite an existing prototype. Never edit `tokens.css`; refresh or audit it with `scripts/sync-tokens.mjs [--check] <change folder>/mockup` (pass the same `--globals` you used to generate).
 
 - **In the app.** For portal, storefront and public frontend screens, for a repository other than Open Mercato, or for a component the kit does not cover: build a dev-only route inside the app with its real components, layout shell and fixture data. No API calls, no database, no new dependencies. Follow the repository's convention for dev-only pages and guard the route so it cannot ship. Find the components, their stories and the tokens first, and record the paths under `## Design sources` in `mockup/README.md`.
 

@@ -53,7 +53,7 @@ Threat modeling and the readiness review are part of a feature's spec stage, bef
 
 ## One branch per change
 
-A change lives on one branch from its first artifact to its merge. `new` creates `fix/<slug>` for a bug and `feat/<slug>` otherwise when it is run on the base branch and records the branch in `change.json`.
+A change lives on one branch from its first artifact to its merge. `new` creates `fix/<slug>` for a bug and `feat/<slug>` otherwise when it is run on the base branch and records the branch in `change.json`. On any other branch `new` refuses, unless `--here` is passed to attach the change to the current branch. Uncommitted files are listed as a warning before a branch is created.
 
 - Every stage commits its artifact together with `change.json` on that branch. An approval is also a commit: the human runs `approve`, then commits the state file.
 - Every stage works in a checkout of that branch. The script refuses to record state from any other branch. Use a worktree of the change's branch when the main checkout is busy.
@@ -68,7 +68,7 @@ A change lives on one branch from its first artifact to its merge. `new` creates
 - `done <stage>` records a finished stage. `approve spec|mockup` is typed by a person in a terminal, who confirms by typing the change id. Outside a terminal it is refused; an approval forced through automation is recorded and shown as non-interactive.
 - `review.md` and `verify.md` state their verdict as `Verdict: <value>`. `done spec` refuses a missing review or a `no-go`; `done verify` refuses a verdict that differs from the file.
 - `done spec` runs `check`: every criterion and every `SEC-n` is covered by a plan step, and every threat has a decision. For a quick change or a bug, `check` reads `change.md` or `bug.md`.
-- `repro --command "<cmd>"` records a bug's reproduction: it must fail on the unfixed code. Run without arguments after the fix, it must pass, and `done implement` requires that for the current code.
+- `repro --command "<cmd>"` records a bug's reproduction: it must fail on the unfixed code. Run without arguments after the fix, it must pass, and `done implement` requires that for the current code. Exit 126 or 127 means the command could not be run; that is never recorded as a reproduction.
 - `verify.md` is pinned when verify is recorded. Editing it afterwards makes verify `stale`. Code changed after verification, or a spec changed after implementation, closes the later gates.
 - `plan`, `step next`, `step done <id>` (features only) track the plan's steps with their commits, so an interrupted implementation resumes where it stopped.
 - `run-gate` runs the validation commands and records the result for the current code. Nobody claims green without it. It streams output and saves after each command; if it is cut off, run it again and it continues from the first command that has not passed for the current code.
@@ -95,7 +95,23 @@ A mitigation is proven by a security criterion in the spec's `## Security` secti
 
 ## Configuration
 
-`.ai/agentic.config.json` holds `validation.commands` (the commands CI runs, in order), optional `security.commands` (dependency audit, secret scan, static analysis; run by `run-gate` after the validation commands) and `baseBranch`. Without `validation.commands` no implementation can be recorded as done.
+`.ai/agentic.config.json` holds `validation.commands` (the commands CI runs, in order), optional `security.commands` (dependency audit, secret scan, static analysis; run by `run-gate` after the validation commands) and `baseBranch`. Without `validation.commands` no implementation can be recorded as done. The installer also records `repoKind` (`monorepo`, `external-module`, `app`), optional `hostAppPath` and `mockup.globals`.
+
+## Atomic locks
+
+Several agents can work in one repository, including across git worktrees. `node .ai/sdd/sdd.mjs lock` takes exclusive leases with POSIX `O_CREAT|O_EXCL`. Lock files live in `<git-common-dir>/sdd-locks/` (override with `SDD_LOCKS_DIR` or `locks.dir`) so they are shared by every worktree and never committed.
+
+```
+node .ai/sdd/sdd.mjs lock acquire pr:42 --owner agent-a --ttl 3600
+node .ai/sdd/sdd.mjs lock renew pr:42 --lock-id <id>
+node .ai/sdd/sdd.mjs lock release pr:42 --lock-id <id>
+node .ai/sdd/sdd.mjs lock status pr:42
+node .ai/sdd/sdd.mjs lock list
+node .ai/sdd/sdd.mjs lock steal pr:42 --owner agent-b --reason "owner gone"
+node .ai/sdd/sdd.mjs lock prune
+```
+
+Resources are keys such as `pr:<number>`, `change:<id>` and `area:<scope>`. An expired lease is reclaimed under a sidecar mutex. Set `locks.enforce: true` to require a matching `--lock-id` on mutating commands; the default is `false`.
 
 ## Rules for every stage
 
